@@ -2,6 +2,11 @@ import { describe, expect, test } from 'bun:test'
 
 import { decodeModel } from '../../src/kernels/build123d/decode'
 import { worldFacts } from '../../src/kernels/build123d/facts'
+import {
+  build123dReadout,
+  build123dViewState,
+  updateBuild123dViewState,
+} from '../../src/kernels/build123d/interaction'
 
 function encoded(values, dtype = 'float32') {
   const array =
@@ -64,6 +69,64 @@ describe('build123d geometry decoding', () => {
       [0, 0, 0, 1],
     ])
     expect(decoded.parts[0].visible).toEqual({ faces: true, edges: true })
+  })
+
+  test('a part pick uses the world measurements for its placed copy', () => {
+    const result = model()
+    const [original] = result.shapes.parts
+    const copy = {
+      ...original,
+      id: 'copy',
+      loc: [
+        [12, 3, 4],
+        [0, 0, 0, 1],
+      ],
+    }
+    result.shapes.parts.push({ name: 'group', id: 'group', parts: [copy] })
+    const bounds = { min: [11, 2, 3], max: [13, 4, 5] }
+    const modelBounds = { min: [1, 2, 3], max: [13, 4, 5] }
+    result.geometry = {
+      parts: [
+        {
+          kind: 'brep',
+          name: original.name,
+          bounds: { min: [1, 2, 3], max: [3, 4, 5] },
+          centerOfMass: [2, 3, 4],
+          volume: 8,
+          surfaceArea: 24,
+        },
+        {
+          kind: 'brep',
+          name: copy.name,
+          bounds,
+          centerOfMass: [12, 3, 4],
+          volume: 8,
+          surfaceArea: 24,
+        },
+      ],
+      overall: { bounds: modelBounds, volumeSum: 16, surfaceAreaSum: 48 },
+    }
+    const decoded = decodeModel(result)
+    const state = updateBuild123dViewState(build123dViewState(decoded), {
+      model: decoded,
+      type: 'pick',
+      pick: { kind: 'part', partId: copy.id },
+      additive: false,
+    })
+    expect(build123dReadout(state)).toEqual({
+      kind: 'part',
+      subject: copy.name,
+      reference: {
+        kind: 'part',
+        part: copy.name,
+        facts: [
+          { name: 'boundingBox', quantity: 'bounds', value: bounds },
+          { name: 'volume', quantity: 'volume', value: 8 },
+          { name: 'centreOfMass', quantity: 'point', value: [12, 3, 4] },
+          { name: 'surfaceArea', quantity: 'area', value: 24 },
+        ],
+      },
+    })
   })
 
   for (const field of ['vertices', 'normals', 'edges', 'obj_vertices', 'uvs']) {

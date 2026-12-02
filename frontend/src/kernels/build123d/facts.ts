@@ -1,6 +1,7 @@
 import type { EntityFacts } from 'shared/build123d'
-import type { EntityFact, GeometryRef } from 'shared/geometry'
+import type { EntityFact, GeometryRef, ReferenceFact } from 'shared/geometry'
 import { isReferenceFact } from 'shared/geometry'
+import type { PartRef } from 'shared/references'
 
 import type { ComponentKind } from '@/types'
 
@@ -63,4 +64,24 @@ export function build123dReference(
     facts: entity.facts.filter(isReferenceFact),
     ...(adjacentFaces.length > 0 && { adjacentFaces }),
   }
+}
+
+export function build123dPartReference(part: DecodedPart): PartRef {
+  const reference: PartRef = { kind: 'part', part: part.name }
+  if (!part.summary) return reference
+
+  const { bounds, surfaceArea, volume, centerOfMass } = part.summary
+  const facts: ReferenceFact[] = [
+    { name: 'boundingBox', quantity: 'bounds', value: bounds },
+  ]
+  if (volume !== null) {
+    facts.push({ name: 'volume', quantity: 'volume', value: volume })
+  }
+  if (centerOfMass !== null) {
+    facts.push({ name: 'centreOfMass', quantity: 'point', value: centerOfMass })
+  }
+  if (surfaceArea !== null) {
+    facts.push({ name: 'surfaceArea', quantity: 'area', value: surfaceArea })
+  }
+  return { ...reference, facts }
 }

@@ -6,7 +6,7 @@ import { applyPicks } from '@/components/cad/picks'
 import type { SelectedComponent } from '@/types'
 
 import type { DecodedModel } from './decode'
-import { build123dReference, worldFacts } from './facts'
+import { build123dPartReference, build123dReference, worldFacts } from './facts'
 import type { VisibilityKind, VisibilityMap } from './tree'
 import { initialVisibility, leafIds } from './tree'
 
@@ -102,7 +102,7 @@ export function build123dReadout(
     return {
       kind: 'part',
       subject: part.name,
-      reference: { kind: 'part', part: part.name },
+      reference: build123dPartReference(part),
     }
   }
   const { kind, index } = last

@@ -1,5 +1,6 @@
-import { factLabel, geometryRefText, geometryTypeLabel } from 'shared/geometry'
+import { factLabel, geometryTypeLabel } from 'shared/geometry'
 import type { Reference } from 'shared/references'
+import { referenceText } from 'shared/references'
 
 export function ReferenceChip({ reference }: { reference: Reference }) {
   const { kind, name, detail, title } = describe(reference)
@@ -49,10 +50,14 @@ function describe(reference: Reference): {
         kind: factLabel(reference.kind),
         detail: geometryTypeLabel(reference.type),
         name: reference.part,
-        title: geometryRefText(reference),
+        title: referenceText(reference),
       }
     case 'part':
-      return { kind: 'Part', name: reference.part, title: reference.part }
+      return {
+        kind: 'Part',
+        name: reference.part,
+        title: referenceText(reference),
+      }
     case 'file':
       return {
         kind: 'File',

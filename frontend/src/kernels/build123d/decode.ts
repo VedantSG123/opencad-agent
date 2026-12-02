@@ -1,3 +1,4 @@
+import type { GeometryPart } from 'shared/build'
 import type {
   Build123dResult,
   EncodedBuffer,
@@ -38,6 +39,7 @@ export type DecodedPart = {
   name: string
   instance: DecodedInstance
   location: ShapeLocation
+  summary?: Extract<GeometryPart, { kind: 'brep' }>
   color?: string
   alpha?: number
   /** Draw the far side of the faces too. */
@@ -331,5 +333,15 @@ export function decodeModel(
   )
   const parts: DecodedPart[] = []
   collectParts(result.shapes, instances, IDENTITY, parts)
+  const geometry = result.geometry
+  // The runner and ocp_tessellate both visit the same leaves in tree order.
+  if (geometry?.parts.length === parts.length) {
+    for (const [index, part] of parts.entries()) {
+      const summary = geometry.parts[index]
+      if (summary.kind === 'brep' && summary.name === part.name) {
+        part.summary = summary
+      }
+    }
+  }
   return { parts, tree: result.shapes, instances }
 }

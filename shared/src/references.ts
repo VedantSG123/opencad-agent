@@ -1,12 +1,19 @@
 import { z } from 'zod'
 
 import type { GeometryRef } from './geometry.js'
-import { geometryRefSchema, geometryRefText } from './geometry.js'
+import {
+  factLabel,
+  factValue,
+  geometryRefSchema,
+  geometryRefText,
+  referenceFactSchema,
+} from './geometry.js'
 
 const partRefSchema = z.object({
   kind: z.literal('part'),
   /** The placed part's name, as the part tree shows it. */
   part: z.string(),
+  facts: z.array(referenceFactSchema).optional(),
 })
 
 const fileRefSchema = z.object({
@@ -118,5 +125,11 @@ export function promptForModel(
 }
 
 export function referenceText(ref: GeometryRef | PartRef): string {
-  return ref.kind === 'part' ? `Part "${ref.part}"` : geometryRefText(ref)
+  if (ref.kind !== 'part') return geometryRefText(ref)
+  const name = `Part "${ref.part}"`
+  if (!ref.facts?.length) return name
+  return [
+    `${name} (world coordinates)`,
+    ...ref.facts.map((fact) => `- ${factLabel(fact.name)}: ${factValue(fact)}`),
+  ].join('\n')
 }

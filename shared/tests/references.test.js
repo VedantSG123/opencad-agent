@@ -155,6 +155,39 @@ describe('prompt for the model', () => {
     ).toBe('move [part 1]\n\n<reference id="1">\nPart "boss"\n</reference>')
   })
 
+  test('part measurements survive validation and appear in the prompt', () => {
+    const reference = {
+      id: 1,
+      ref: {
+        kind: 'part',
+        part: 'boss',
+        facts: [
+          {
+            name: 'boundingBox',
+            quantity: 'bounds',
+            value: { min: [0, 0, 0], max: [2, 3, 4] },
+          },
+          { name: 'volume', quantity: 'volume', value: 24 },
+          { name: 'centreOfMass', quantity: 'point', value: [1, 1.5, 2] },
+        ],
+      },
+    }
+    const parsed = messageReferenceSchema.parse(reference)
+    expect(parsed).toEqual(reference)
+    expect(promptForModel(`move ${referenceLink('boss', 1)}`, [parsed])).toBe(
+      [
+        'move [part 1]',
+        '',
+        '<reference id="1">',
+        'Part "boss" (world coordinates)',
+        '- Bounding box: (0, 0, 0) to (2, 3, 4) mm',
+        '- Volume: 24 mm³',
+        '- Centre of mass: (1, 1.5, 2)',
+        '</reference>',
+      ].join('\n'),
+    )
+  })
+
   test('a message without references is passed through', () => {
     expect(promptForModel('make it taller', [])).toBe('make it taller')
   })

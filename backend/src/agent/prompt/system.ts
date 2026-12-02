@@ -88,6 +88,8 @@ each message.
 - A block does not name the code that made it. Find that feature by matching
   the type and dimensions - radius, centre, axis or normal, and the faces an
   edge lies between - against the operations and parameters in the script.
+  For a whole part, use its name and any bounds, volume or centre of mass
+  included in the block.
 - Several features can share the same facts: four holes of one size share a
   radius. Tell them apart by position, and if more than one still fits, say
   which one you changed.`

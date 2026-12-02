@@ -5,7 +5,7 @@ const pointSchema = z.tuple([finiteSchema, finiteSchema, finiteSchema])
 
 const measureSchema = z.object({
   name: z.string(),
-  quantity: z.enum(['length', 'area', 'angle']),
+  quantity: z.enum(['length', 'area', 'volume', 'angle']),
   value: finiteSchema,
 })
 const vectorSchema = z.object({
@@ -23,6 +23,11 @@ const facesSchema = z.object({
   quantity: z.literal('faces'),
   value: z.array(z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)),
 })
+const boundsSchema = z.object({
+  name: z.string(),
+  quantity: z.literal('bounds'),
+  value: z.object({ min: pointSchema, max: pointSchema }),
+})
 
 /**
  * One named measurement of a face or an edge. The kernel decides which facts
@@ -38,10 +43,11 @@ export const entityFactSchema = z.discriminatedUnion('quantity', [
 export type EntityFact = z.infer<typeof entityFactSchema>
 
 /** A fact that still means something once the build it came from is gone. */
-const referenceFactSchema = z.discriminatedUnion('quantity', [
+export const referenceFactSchema = z.discriminatedUnion('quantity', [
   measureSchema,
   vectorSchema,
   labelSchema,
+  boundsSchema,
 ])
 export type ReferenceFact = z.infer<typeof referenceFactSchema>
 
@@ -69,7 +75,9 @@ export const geometryRefSchema = z.object({
 })
 export type GeometryRef = z.infer<typeof geometryRefSchema>
 
-export function isReferenceFact(fact: EntityFact): fact is ReferenceFact {
+export function isReferenceFact(
+  fact: EntityFact,
+): fact is Exclude<EntityFact, { quantity: 'faces' }> {
   return fact.quantity !== 'faces'
 }
 
@@ -89,17 +97,25 @@ function number(value: number): string {
   return String(Object.is(rounded, -0) ? 0 : rounded)
 }
 
-export function factValue(fact: EntityFact): string {
+function coordinates(point: [number, number, number]): string {
+  return `(${point.map(number).join(', ')})`
+}
+
+export function factValue(fact: EntityFact | ReferenceFact): string {
   switch (fact.quantity) {
     case 'length':
       return `${number(fact.value)} mm`
     case 'area':
       return `${number(fact.value)} mm²`
+    case 'volume':
+      return `${number(fact.value)} mm³`
+    case 'bounds':
+      return `${coordinates(fact.value.min)} to ${coordinates(fact.value.max)} mm`
     case 'angle':
       return `${number(fact.value)}°`
     case 'point':
     case 'direction':
-      return `(${fact.value.map(number).join(', ')})`
+      return coordinates(fact.value)
     case 'faces':
       return fact.value.join(', ')
     case 'label':

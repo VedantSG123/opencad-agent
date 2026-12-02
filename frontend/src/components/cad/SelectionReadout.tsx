@@ -38,7 +38,7 @@ export function SelectionReadout({
 
   const { subject, reference } = selection
   const isPart = selection.kind === 'part'
-  const facts = isPart ? undefined : selection.facts
+  const facts = isPart ? selection.reference?.facts : selection.facts
   const geometryType = isPart ? undefined : selection.geometryType
 
   return (
