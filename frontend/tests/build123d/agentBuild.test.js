@@ -35,11 +35,11 @@ test('agent builds use the main snapshot, project context and explicit analysis 
     geometrySummary: true,
   })
   expect(request).toMatchObject({
-    mainPath: '/project/parts/main.py',
     projectDirectory: '/project',
-    overrides: { '/project/parts/main.py': 'show(part)' },
     geometrySummary: true,
   })
+  expect(request.mainPath.replaceAll('\\', '/')).toBe('/project/parts/main.py')
+  expect(request.overrides).toEqual({ [request.mainPath]: 'show(part)' })
   expect(request.sessionId).not.toBe(store.getState().sessionId)
   expect(report).toEqual({
     status: 'succeeded',
@@ -56,10 +56,11 @@ test('agent builds use the main snapshot, project context and explicit analysis 
 test('a newer user preview cannot swallow the agent result or share its cancellation scope', async () => {
   const pending = Promise.withResolvers()
   let agentRequest, userRequest
+  const store = createBuild123dStore('/project')
   globalThis.window = {
     electron: {
       runBuild123d: (request) => {
-        if (request.geometrySummary) {
+        if (request.sessionId !== store.getState().sessionId) {
           agentRequest = request
           return pending.promise
         }
@@ -68,7 +69,6 @@ test('a newer user preview cannot swallow the agent result or share its cancella
       },
     },
   }
-  const store = createBuild123dStore('/project')
   const agent = store.getState().buildForAgent({
     file: 'main.py',
     source: 'show(part)',
@@ -82,7 +82,11 @@ test('a newer user preview cannot swallow the agent result or share its cancella
   result.data.geometry = geometry
   pending.resolve(result)
   expect(await agent).toMatchObject({ status: 'succeeded', geometry })
-  expect(agentRequest.sessionId).not.toBe(userRequest.sessionId)
+  expect(agentRequest.geometrySummary).toBe(true)
+  expect(userRequest).toMatchObject({
+    sessionId: store.getState().sessionId,
+    geometrySummary: true,
+  })
   expect(store.getState().model.tree.name).toBe('user')
 })
 

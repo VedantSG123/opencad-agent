@@ -104,7 +104,10 @@ function Build123dTestInner() {
           />
           <ViewportStatusBar>
             <ResetViewButton stageRef={stageRef} />
-            <SelectionReadout selection={interaction.selection} />
+            <SelectionReadout
+              selection={interaction.selection}
+              count={interaction.picked.length}
+            />
             <BusyIndicator active={isBuilding} label='Building...' />
           </ViewportStatusBar>
           {model && (
@@ -112,7 +115,7 @@ function Build123dTestInner() {
               tree={model.tree}
               visibility={interaction.visibility}
               onToggle={interaction.setVisible}
-              selectedId={interaction.selectedNode}
+              pickedParts={interaction.pickedParts}
               onSelect={interaction.selectNode}
             />
           )}

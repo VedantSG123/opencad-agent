@@ -21,6 +21,7 @@ from numpy.typing import NDArray
 from ocp_tessellate.convert import tessellate_group, to_ocpgroup
 from ocp_tessellate.types import Tessellation
 
+from entity_facts import entity_facts
 from pipeline_types import EncodedBuffer, ShownObject
 from script_runner import execute, exit_without_finalizing, read_request
 
@@ -130,10 +131,14 @@ def tessellate(
     shapes: dict[str, object]
     meshed, shapes, _mapping = tessellate_group(group, instances, {})
     encode_inline_buffers(shapes)
+    facts = entity_facts(instances, meshed)
 
     return {
         'ok': True,
-        'instances': [encode_instance(instance) for instance in meshed],
+        'instances': [
+            {**encode_instance(instance), **({'facts': found} if found else {})}
+            for instance, found in zip(meshed, facts)
+        ],
         'shapes': shapes,
         **({'geometry': geometry} if geometry_summary else {}),
     }

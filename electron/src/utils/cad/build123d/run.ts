@@ -131,6 +131,7 @@ export function runBuild123dSource(
           cwd: directory,
           sysPath: [directory],
           overridesPath: null,
+          geometrySummary: true,
         },
         parseResult: parseBuild123dResult,
         signal,
