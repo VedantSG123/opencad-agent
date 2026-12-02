@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef } from 'react'
 import type { Reference } from 'shared/references'
 
-type Mention = (reference: Reference) => void
+type Mention = (references: readonly Reference[]) => void
 
 interface ChatMentionValue {
   mention: Mention
@@ -11,8 +11,7 @@ interface ChatMentionValue {
 const ChatMentionContext = createContext<ChatMentionValue | null>(null)
 
 /**
- * Carries a reference from wherever it was picked to the composer on screen,
- * which places it at the caret. Only one composer is mounted at a time.
+ * Only one composer is mounted at a time.
  */
 export function ChatMentionProvider({
   children,
@@ -24,7 +23,7 @@ export function ChatMentionProvider({
   return (
     <ChatMentionContext.Provider
       value={{
-        mention: (reference) => target.current?.(reference),
+        mention: (references) => target.current?.(references),
         register: (next) => {
           target.current = next
           return () => {

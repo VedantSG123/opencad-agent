@@ -1,5 +1,7 @@
 import type { ShapeNode } from 'shared/build123d'
 import { geometryTypeLabel } from 'shared/geometry'
+import type { GeometryRef } from 'shared/geometry'
+import type { PartRef } from 'shared/references'
 
 import type { Pick } from '@/components/cad/picks'
 import { applyPicks } from '@/components/cad/picks'
@@ -13,7 +15,6 @@ import { initialVisibility, leafIds } from './tree'
 export type Build123dViewState = {
   model: DecodedModel | null
   revision: number
-  /** In the order picked; the readout names the last. */
   picked: Pick[]
   visibility: VisibilityMap
 }
@@ -96,16 +97,33 @@ export function build123dReadout(
   state: Build123dViewState,
 ): SelectedComponent | null {
   const last = state.picked.at(-1)
-  const part = last && pickedPart(state.model, last)
-  if (!last || !part) return null
-  if (last.kind === 'part') {
+  return last ? describePick(state.model, last) : null
+}
+
+export function build123dSelectedReferences(
+  model: DecodedModel | null,
+  picked: readonly Pick[],
+): (GeometryRef | PartRef)[] {
+  return picked.flatMap((pick) => {
+    const reference = describePick(model, pick)?.reference
+    return reference ? [reference] : []
+  })
+}
+
+function describePick(
+  model: DecodedModel | null,
+  pick: Pick,
+): SelectedComponent | null {
+  const part = pickedPart(model, pick)
+  if (!part) return null
+  if (pick.kind === 'part') {
     return {
       kind: 'part',
       subject: part.name,
       reference: build123dPartReference(part),
     }
   }
-  const { kind, index } = last
+  const { kind, index } = pick
   const entity = worldFacts(part, kind, index)
   return {
     kind,

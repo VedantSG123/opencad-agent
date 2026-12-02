@@ -14,7 +14,7 @@ import { ViewportStatusBar } from '@/components/cad/ViewportStatusBar'
 import { Icon } from '@/components/icons/HugeIcon'
 import { useReplicad } from '@/hooks/useReplicad'
 import { cn } from '@/lib/utils'
-import type { SelectedComponent } from '@/types'
+import type { SelectionSummary } from '@/types'
 
 import { useEditor } from './editor/context'
 import { ReplicadParametersPanel } from './editor/ReplicadParametersPanel'
@@ -30,9 +30,10 @@ export function ReplicadViewport() {
   const defaultParams = useReplicad((state) => state.defaultParams)
   const build = useReplicad((state) => state.build)
   const stageRef = React.useRef<StageHandle>(null)
-  const [selection, setSelection] = React.useState<SelectedComponent | null>(
-    null,
-  )
+  const [readout, setReadout] = React.useState<SelectionSummary>({
+    selection: null,
+    count: 0,
+  })
   const [mode, setMode] = React.useState<PickMode>('faces-and-edges')
   const [showParams, setShowParams] = React.useState(true)
   const [isExportOpen, setIsExportOpen] = React.useState(false)
@@ -63,13 +64,13 @@ export function ReplicadViewport() {
           hasError={hasError}
           mode={mode}
           stageRef={stageRef}
-          onSelect={setSelection}
+          onSelect={setReadout}
         />
       )}
 
       <ViewportStatusBar>
         <ResetViewButton stageRef={stageRef} />
-        <SelectionReadout selection={selection} />
+        <SelectionReadout {...readout} />
         <BusyIndicator active={isCompiling} label='Compiling...' />
       </ViewportStatusBar>
       {/* Viewport Ribbon Bar */}

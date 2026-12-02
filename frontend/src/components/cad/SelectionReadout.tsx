@@ -8,7 +8,7 @@ import { referenceText } from 'shared/references'
 import { CopyButton } from '@/components/CopyButton'
 import { Icon } from '@/components/icons/HugeIcon'
 import { cn } from '@/lib/utils'
-import type { ComponentKind, SelectedComponent } from '@/types'
+import type { ComponentKind, SelectionSummary } from '@/types'
 
 import { VIEWPORT_PILL } from './ViewportStatusBar'
 
@@ -25,21 +25,30 @@ const KIND_LABEL: Record<ComponentKind, string> = {
  */
 export function SelectionReadout({
   selection,
+  count,
+  references = [],
   onMention,
   className,
-}: {
-  selection: SelectedComponent | null
-  onMention?: (reference: GeometryRef | PartRef) => void
+}: SelectionSummary & {
+  references?: readonly (GeometryRef | PartRef)[]
+  onMention?: (references: readonly (GeometryRef | PartRef)[]) => void
   className?: string
 }) {
-  if (!selection) {
-    return null
-  }
+  if (count === 0) return null
 
-  const { subject, reference } = selection
-  const isPart = selection.kind === 'part'
-  const facts = isPart ? selection.reference?.facts : selection.facts
-  const geometryType = isPart ? undefined : selection.geometryType
+  const single = count === 1 ? selection : null
+  const { subject, reference } = single ?? {}
+  const facts =
+    single?.kind === 'part' ? single.reference?.facts : single?.facts
+  const geometryType =
+    single?.kind === 'part' ? undefined : single?.geometryType
+  let label = `${count} selected`
+  if (single) {
+    label =
+      single.kind === 'part'
+        ? 'Part'
+        : `${KIND_LABEL[single.kind]} ${single.index}`
+  }
 
   return (
     <div className={cn('relative', className)}>
@@ -61,11 +70,7 @@ export function SelectionReadout({
         </dl>
       )}
       <div className={cn(VIEWPORT_PILL, 'gap-1.5 select-none')}>
-        <span className='font-medium text-foreground'>
-          {selection.kind === 'part'
-            ? 'Part'
-            : `${KIND_LABEL[selection.kind]} ${selection.index}`}
-        </span>
+        <span className='font-medium text-foreground'>{label}</span>
         {geometryType && (
           <>
             <span className='text-foreground/25'>·</span>
@@ -78,8 +83,15 @@ export function SelectionReadout({
             <span className='truncate text-foreground/50'>{subject}</span>
           </>
         )}
-        {reference && onMention && (
-          <AddToChatButton onPress={() => onMention(reference)} />
+        {references.length > 0 && onMention && (
+          <AddToChatButton
+            label={
+              references.length < count
+                ? `Add ${references.length} of ${count} to chat`
+                : 'Add to chat'
+            }
+            onPress={() => onMention(references)}
+          />
         )}
         {reference && (
           <CopyButton
@@ -93,18 +105,24 @@ export function SelectionReadout({
   )
 }
 
-function AddToChatButton({ onPress }: { onPress: () => void }) {
+function AddToChatButton({
+  label,
+  onPress,
+}: {
+  label: string
+  onPress: () => void
+}) {
   return (
     <Tooltip>
       <button
         type='button'
-        aria-label='Add to chat'
+        aria-label={label}
         onClick={onPress}
         className='pointer-events-auto -my-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-muted/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none'
       >
         <Icon icon={MessageAdd01Icon} size={14} />
       </button>
-      <Tooltip.Content>Add to chat</Tooltip.Content>
+      <Tooltip.Content>{label}</Tooltip.Content>
     </Tooltip>
   )
 }

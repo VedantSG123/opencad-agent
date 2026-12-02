@@ -25,3 +25,8 @@ export type SelectedComponent =
       reference?: GeometryRef
     }
   | { kind: 'part'; subject: string; reference?: PartRef }
+
+export type SelectionSummary = {
+  selection: SelectedComponent | null
+  count: number
+}

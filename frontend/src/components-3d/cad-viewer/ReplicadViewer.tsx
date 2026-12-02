@@ -6,7 +6,7 @@ import { ErrorBoundary } from '@/components/custom/ErrorBoundary'
 import { ReplicadSVGViewer } from '@/components/custom/SvgViewer'
 import type {
   MeshRenderOutput,
-  SelectedComponent,
+  SelectionSummary,
   SvgRenderOutput,
 } from '@/types'
 
@@ -55,12 +55,14 @@ export const CadViewer: React.FC<CadViewerProps> = ({
 
   const highlighted = React.useMemo(() => picksByPart(picked), [picked])
 
-  const readout = React.useMemo((): SelectedComponent | null => {
+  const readout = React.useMemo((): SelectionSummary => {
     const last = picked.at(-1)
-    if (!last) return null
-    return last.kind === 'part'
-      ? { kind: 'part', subject: last.partId }
-      : { kind: last.kind, index: last.index, subject: last.partId }
+    if (!last) return { selection: null, count: 0 }
+    const selection =
+      last.kind === 'part'
+        ? { kind: last.kind, subject: last.partId }
+        : { kind: last.kind, index: last.index, subject: last.partId }
+    return { selection, count: picked.length }
   }, [picked])
 
   React.useEffect(() => {
@@ -113,5 +115,5 @@ type CadViewerProps = {
   hasError?: boolean
   mode?: PickMode
   stageRef?: React.Ref<StageHandle>
-  onSelect?: (selection: SelectedComponent | null) => void
+  onSelect?: (selection: SelectionSummary) => void
 }

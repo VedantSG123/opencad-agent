@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 
 import {
   build123dReadout,
+  build123dSelectedReferences,
   build123dViewState,
   updateBuild123dViewState,
 } from '../../src/kernels/build123d/interaction'
@@ -242,6 +243,24 @@ describe('build123d viewer interactions', () => {
     expect(state.picked).toEqual([FACE_1])
     state = apply(state, { type: 'node', node: current.tree, additive: false })
     expect(state.picked).toEqual([PART])
+  })
+
+  test('chat references follow pick order after removing and re-adding a pick', () => {
+    const current = model()
+    const references = (state) =>
+      build123dSelectedReferences(state.model, state.picked).map(
+        ({ kind }) => kind,
+      )
+    let state = pick(build123dViewState(current), 'edge', 0)
+    state = pick(state, 'face', 1, true)
+    state = apply(state, { type: 'node', node: current.tree, additive: true })
+    expect(references(state)).toEqual(['edge', 'face', 'part'])
+
+    state = pick(state, 'face', 1, true)
+    expect(references(state)).toEqual(['edge', 'part'])
+    state = pick(state, 'face', 1, true)
+    expect(references(state)).toEqual(['edge', 'part', 'face'])
+    expect(references(build123dViewState(model(), state))).toEqual([])
   })
 
   test('a part picked in the viewport is the same pick as its tree row', () => {

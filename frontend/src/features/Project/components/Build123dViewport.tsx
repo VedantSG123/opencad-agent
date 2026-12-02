@@ -17,6 +17,7 @@ import {
 import { useBuild123d } from '@/hooks/useBuild123d'
 import { useBuild123dInteraction } from '@/hooks/useBuild123dInteraction'
 import { usePythonEnv } from '@/hooks/usePythonEnv'
+import { build123dSelectedReferences } from '@/kernels/build123d/interaction'
 
 import { useChatMention } from '../context/ChatMentionContext'
 import { usePanelContext } from '../context/PanelContext'
@@ -32,17 +33,22 @@ function Build123dViewportInner() {
   const isBuilding = useBuild123d((state) => state.isBuilding)
 
   const interaction = useBuild123dInteraction(model)
+  const { picked } = interaction
+  const references = React.useMemo(
+    () => build123dSelectedReferences(model, picked),
+    [model, picked],
+  )
   const stageRef = React.useRef<StageHandle>(null)
   const { mention } = useChatMention()
   const { agentRef, setIsAgentCollapsed } = usePanelContext()
 
-  function mentionInChat(reference: Reference) {
+  function mentionInChat(references: readonly Reference[]) {
     const panel = agentRef.current
     if (panel?.isCollapsed()) {
       panel.expand()
       setIsAgentCollapsed(false)
     }
-    mention(reference)
+    mention(references)
   }
 
   return (
@@ -85,6 +91,8 @@ function Build123dViewportInner() {
         <ResetViewButton stageRef={stageRef} />
         <SelectionReadout
           selection={interaction.selection}
+          count={picked.length}
+          references={references}
           onMention={mentionInChat}
         />
         <BusyIndicator active={isBuilding} label='Building...' />

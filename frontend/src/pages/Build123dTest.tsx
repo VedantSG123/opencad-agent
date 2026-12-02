@@ -104,7 +104,10 @@ function Build123dTestInner() {
           />
           <ViewportStatusBar>
             <ResetViewButton stageRef={stageRef} />
-            <SelectionReadout selection={interaction.selection} />
+            <SelectionReadout
+              selection={interaction.selection}
+              count={interaction.picked.length}
+            />
             <BusyIndicator active={isBuilding} label='Building...' />
           </ViewportStatusBar>
           {model && (

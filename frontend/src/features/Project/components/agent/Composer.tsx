@@ -55,7 +55,7 @@ export function Composer({
   const [hasContent, setHasContent] = useState(Boolean(initialText.trim()))
   const [files, setFiles] = useState<Attachment[]>([])
   const inputRef = useRef<HTMLInputElement>(null)
-  useMentionTarget((reference) => editor.current?.insertReference(reference))
+  useMentionTarget((references) => editor.current?.insertReferences(references))
   const capabilities = useAttachmentCapabilities(model)
 
   const refusal =

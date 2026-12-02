@@ -6,7 +6,7 @@ import { referenceLink } from 'shared/references'
 import { ReferenceChip, referenceLabel } from './ReferenceChip'
 
 export interface PromptEditorHandle {
-  insertReference: (reference: Reference) => void
+  insertReferences: (references: readonly Reference[]) => void
   read: () => { text: string; references: MessageReference[] }
   clear: () => void
 }
@@ -71,32 +71,33 @@ export function PromptEditor({
   }
 
   useImperativeHandle(ref, () => ({
-    insertReference(reference) {
+    insertReferences(incoming) {
       const el = box.current
-      if (!el) return
-      const key = JSON.stringify(reference)
-      references.current.set(key, reference)
+      if (!el || incoming.length === 0) return
+      const chips = document.createDocumentFragment()
+      for (const reference of incoming) {
+        const key = JSON.stringify(reference)
+        references.current.set(key, reference)
 
-      const chip = document.createElement('span')
-      chip.contentEditable = 'false'
-      chip.dataset.reference = key
-      chip.innerHTML = renderToStaticMarkup(
-        <ReferenceChip reference={reference} />,
-      )
-      const after = document.createTextNode(' ')
+        const chip = document.createElement('span')
+        chip.contentEditable = 'false'
+        chip.dataset.reference = key
+        chip.innerHTML = renderToStaticMarkup(
+          <ReferenceChip reference={reference} />,
+        )
+        chips.append(chip, ' ')
+      }
 
       const range = caret.current ?? endOf(el)
       range.deleteContents()
-      range.insertNode(after)
-      range.insertNode(chip)
+      range.insertNode(chips)
+      range.collapse(false)
 
       el.focus()
-      const next = document.createRange()
-      next.setStartAfter(after)
-      next.collapse(true)
-      document.getSelection()?.removeAllRanges()
-      document.getSelection()?.addRange(next)
-      caret.current = next.cloneRange()
+      const selection = document.getSelection()
+      selection?.removeAllRanges()
+      selection?.addRange(range)
+      caret.current = range.cloneRange()
       changed()
     },
     read: () => serialize(box.current, references.current),
