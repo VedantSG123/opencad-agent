@@ -31,6 +31,19 @@ export function validateObject(
   return value as Record<string, any>
 }
 
+export function onRendererUnload(
+  owner: Pick<Electron.WebContents, 'once' | 'on'>,
+  onUnload: () => void,
+): void {
+  owner.once('destroyed', onUnload)
+  owner.on('render-process-gone', onUnload)
+  owner.on('did-start-navigation', (_event, _url, isInPlace, isMainFrame) => {
+    // In-place navigations (e.g. search-param updates when opening a chat)
+    // keep the page alive; React unmount cleanups handle route transitions.
+    if (isMainFrame && !isInPlace) onUnload()
+  })
+}
+
 export function createHandler<TArgs extends unknown[], TResult>(
   fn: (...args: TArgs) => Promise<TResult> | TResult,
 ) {
