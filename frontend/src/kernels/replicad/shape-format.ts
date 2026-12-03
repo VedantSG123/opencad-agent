@@ -173,11 +173,13 @@ function getRenderSVGOutput(
 
 function getRenderMeshOutput(
   shapeConfig: MeshableConfiguration,
+  partIndex: number,
 ): MeshRenderOutput {
   const { name, shape, color, opacity, labels, highlights } = shapeConfig
   const shapeInfo: MeshRenderOutput = {
     name,
     format: '3d',
+    partIndex,
     color,
     opacity,
     labels,
@@ -254,7 +256,7 @@ export function getRenderOutput(
   }
 
   return filteredShapes
-    .map((shape) => {
+    .map((shape, partIndex) => {
       if (isSvgShape(shape.shape)) {
         return getRenderSVGOutput({
           name: shape.name,
@@ -266,14 +268,17 @@ export function getRenderOutput(
       }
 
       if (isMeshShape(shape.shape)) {
-        return getRenderMeshOutput({
-          name: shape.name,
-          shape: shape.shape,
-          color: shape.color,
-          opacity: shape.opacity,
-          labels: shape.labels,
-          highlights: shape.highlights,
-        })
+        return getRenderMeshOutput(
+          {
+            name: shape.name,
+            shape: shape.shape,
+            color: shape.color,
+            opacity: shape.opacity,
+            labels: shape.labels,
+            highlights: shape.highlights,
+          },
+          partIndex,
+        )
       }
 
       return null

@@ -7,9 +7,6 @@ export type ComponentKind = 'face' | 'edge'
 /**
  * What is selected, in the terms a reader needs rather than the ones picking
  * produces.
- *
- * `geometryType`, `facts` and `reference` are optional because only build123d
- * reports them; replicad's mesh output does not.
  */
 export type SelectedComponent =
   | {

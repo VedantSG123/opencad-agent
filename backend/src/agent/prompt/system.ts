@@ -11,7 +11,9 @@ export function buildSystemPrompt(project: Project): string {
     kernelPrompt(project.cad_kernel),
     toolPolicy(),
     workflow(),
-    ...(project.cad_kernel === 'build123d' ? [selectedGeometry()] : []),
+    ...(project.cad_kernel === 'build123d' || project.cad_kernel === 'replicad'
+      ? [selectedGeometry()]
+      : []),
   ].join('\n\n')
 }
 

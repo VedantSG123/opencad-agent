@@ -3,11 +3,13 @@ import * as THREE from 'three'
 
 import { CadViewer } from '../components-3d/cad-viewer/ReplicadViewer'
 import { ReplicadProvider, useReplicad } from '../hooks/useReplicad'
+import { useReplicadInteraction } from '../hooks/useReplicadInteraction'
 
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1)
 
 function CadTestScene() {
-  const shapes = useReplicad((state) => state.shapes)
+  const preview = useReplicad((state) => state.preview)
+  const interaction = useReplicadInteraction(preview, false)
   const hasError = !!useReplicad((state) => state.error)
   const build = useReplicad((state) => state.build)
   const initWorker = useReplicad((state) => state.initWorker)
@@ -33,7 +35,11 @@ function CadTestScene() {
 
   return (
     <div className='w-full h-screen fixed top-0 left-0 -z-10 bg-background'>
-      <CadViewer shapes={shapes || []} hasError={hasError} />
+      <CadViewer
+        shapes={preview?.shapes ?? []}
+        hasError={hasError}
+        interaction={interaction}
+      />
     </div>
   )
 }

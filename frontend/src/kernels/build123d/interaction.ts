@@ -2,13 +2,14 @@ import type { ShapeNode } from 'shared/build123d'
 import { geometryTypeLabel } from 'shared/geometry'
 import type { GeometryRef } from 'shared/geometry'
 import type { PartRef } from 'shared/references'
+import { partReference } from 'shared/references'
 
 import type { Pick } from '@/components/cad/picks'
 import { applyPicks } from '@/components/cad/picks'
 import type { SelectedComponent } from '@/types'
 
 import type { DecodedModel } from './decode'
-import { build123dPartReference, build123dReference, worldFacts } from './facts'
+import { build123dReference, worldFacts } from './facts'
 import type { VisibilityKind, VisibilityMap } from './tree'
 import { initialVisibility, leafIds } from './tree'
 
@@ -120,7 +121,7 @@ function describePick(
     return {
       kind: 'part',
       subject: part.name,
-      reference: build123dPartReference(part),
+      reference: partReference(part.name, part.summary),
     }
   }
   const { kind, index } = pick

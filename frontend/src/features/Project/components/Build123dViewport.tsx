@@ -1,5 +1,4 @@
 import * as React from 'react'
-import type { Reference } from 'shared/references'
 
 import { Build123dViewer } from '@/components-3d/cad-viewer/Build123dViewer'
 import type { StageHandle } from '@/components-3d/helpers/Stage'
@@ -19,8 +18,7 @@ import { useBuild123dInteraction } from '@/hooks/useBuild123dInteraction'
 import { usePythonEnv } from '@/hooks/usePythonEnv'
 import { build123dSelectedReferences } from '@/kernels/build123d/interaction'
 
-import { useChatMention } from '../context/ChatMentionContext'
-import { usePanelContext } from '../context/PanelContext'
+import { useMentionInChat } from '../context/ChatMentionContext'
 import { Build123dCompiler } from './Build123dCompiler'
 import { Build123dExportDialog } from './Build123dExportDialog'
 import { useEditor } from './editor/context'
@@ -39,17 +37,7 @@ function Build123dViewportInner() {
     [model, picked],
   )
   const stageRef = React.useRef<StageHandle>(null)
-  const { mention } = useChatMention()
-  const { agentRef, setIsAgentCollapsed } = usePanelContext()
-
-  function mentionInChat(references: readonly Reference[]) {
-    const panel = agentRef.current
-    if (panel?.isCollapsed()) {
-      panel.expand()
-      setIsAgentCollapsed(false)
-    }
-    mention(references)
-  }
+  const mentionInChat = useMentionInChat()
 
   return (
     <div className='relative h-full w-full'>

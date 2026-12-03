@@ -7,11 +7,11 @@ import { partsBounds } from '@/kernels/build123d/bounds'
 import type { DecodedModel } from '@/kernels/build123d/decode'
 
 import { Build123dPartMesh } from '../build123d-mesh/Build123dPartMesh'
-import { SelectionBox } from '../build123d-mesh/SelectionBox'
 import type { StageHandle } from '../helpers/Stage'
 import { Canvas } from './Canvas'
 import { ErrorMesh } from './ErrorMesh'
 import { Scene } from './Scene'
+import { SelectionBox } from './SelectionBox'
 
 type Build123dViewerProps = {
   model: DecodedModel | null
