@@ -8,11 +8,11 @@ import { getBuilderApi } from '@/kernels/replicad/builderApi'
 import type { WorkerBuildResult } from '@/kernels/replicad/builderApi'
 import { toBuildReport } from '@/kernels/replicad/buildReport'
 import { inSeries } from '@/kernels/replicad/inSeries'
-import type { LogEntry, MeshRenderOutput, SvgRenderOutput } from '@/types'
+import type { LogEntry, ReplicadPreview } from '@/types'
 
 type ReplicadState = {
   code: string
-  shapes: (MeshRenderOutput | SvgRenderOutput)[] | null
+  preview: ReplicadPreview | null
   error: Error | null
   workerReady: boolean
   isCompiling: boolean
@@ -106,7 +106,7 @@ export function createReplicadStore() {
 
         if (!result.error) {
           set({
-            shapes: result.shapes,
+            preview: { buildId: result.buildId, shapes: result.shapes },
             error: null,
             logs: result.logs,
             defaultParams: result.defaultParams || null,
@@ -118,7 +118,7 @@ export function createReplicadStore() {
             timestamp: Date.now(),
           }
           set({
-            shapes: null,
+            preview: null,
             error: new Error(result.message),
             logs: [...result.logs, errorLog] as LogEntry[],
             defaultParams: null,
@@ -133,7 +133,7 @@ export function createReplicadStore() {
           timestamp: Date.now(),
         }
         set({
-          shapes: null,
+          preview: null,
           error: err,
           logs: [errorLog],
           defaultParams: null,
@@ -153,7 +153,7 @@ export function createReplicadStore() {
     const build = async (params?: Record<string, unknown>) => {
       const { code } = get()
       if (!code) {
-        set({ shapes: null, error: null, logs: [], defaultParams: null })
+        set({ preview: null, error: null, logs: [], defaultParams: null })
         return
       }
       await run(code, params)
@@ -172,7 +172,7 @@ export function createReplicadStore() {
       code: DEFAULT_SCRIPT.trim(),
       workerReady: workerInitialized,
       isCompiling: false,
-      shapes: null,
+      preview: null,
       error: null,
       logs: [],
       defaultParams: null,

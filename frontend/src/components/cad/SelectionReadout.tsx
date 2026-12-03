@@ -39,7 +39,9 @@ export function SelectionReadout({
   const single = count === 1 ? selection : null
   const { subject, reference } = single ?? {}
   const facts =
-    single?.kind === 'part' ? single.reference?.facts : single?.facts
+    single?.kind === 'part'
+      ? single.reference?.facts
+      : (single?.facts ?? single?.reference?.facts)
   const geometryType =
     single?.kind === 'part' ? undefined : single?.geometryType
   let label = `${count} selected`

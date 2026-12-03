@@ -1,6 +1,8 @@
 import { createContext, useContext, useEffect, useRef } from 'react'
 import type { Reference } from 'shared/references'
 
+import { usePanelContext } from './PanelContext'
+
 type Mention = (references: readonly Reference[]) => void
 
 interface ChatMentionValue {
@@ -48,4 +50,17 @@ export function useChatMention() {
 export function useMentionTarget(target: Mention) {
   const { register } = useChatMention()
   useEffect(() => register(target), [register, target])
+}
+
+export function useMentionInChat(): Mention {
+  const { mention } = useChatMention()
+  const { agentRef, setIsAgentCollapsed } = usePanelContext()
+  return (references) => {
+    const panel = agentRef.current
+    if (panel?.isCollapsed()) {
+      panel.expand()
+      setIsAgentCollapsed(false)
+    }
+    mention(references)
+  }
 }

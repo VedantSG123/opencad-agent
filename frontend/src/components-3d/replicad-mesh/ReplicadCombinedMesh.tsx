@@ -22,7 +22,7 @@ export function ReplicadCombinedMesh({
   const picker =
     (kind: ComponentKind) => (event: ThreeEvent<MouseEvent>, index: number) => {
       event.stopPropagation()
-      const pick = pickInMode(mode, kind, shape.name, index)
+      const pick = pickInMode(mode, kind, String(shape.partIndex), index)
       if (pick) onPick?.(pick, event.shiftKey)
     }
   // Faces take clicks in every mode so that they still hide the edges behind

@@ -1,6 +1,8 @@
 import { z } from 'zod'
 
+import type { GeometryPart } from './build.js'
 import type { GeometryRef } from './geometry.js'
+import type { ReferenceFact } from './geometry.js'
 import {
   factLabel,
   factValue,
@@ -23,6 +25,29 @@ const fileRefSchema = z.object({
 })
 
 export type PartRef = z.infer<typeof partRefSchema>
+
+export function partReference(
+  part: string,
+  summary?: Extract<GeometryPart, { kind: 'brep' }>,
+): PartRef {
+  const reference: PartRef = { kind: 'part', part }
+  if (!summary) return reference
+
+  const { bounds, surfaceArea, volume, centerOfMass } = summary
+  const facts: ReferenceFact[] = [
+    { name: 'boundingBox', quantity: 'bounds', value: bounds },
+  ]
+  if (volume !== null) {
+    facts.push({ name: 'volume', quantity: 'volume', value: volume })
+  }
+  if (centerOfMass !== null) {
+    facts.push({ name: 'centreOfMass', quantity: 'point', value: centerOfMass })
+  }
+  if (surfaceArea !== null) {
+    facts.push({ name: 'surfaceArea', quantity: 'area', value: surfaceArea })
+  }
+  return { ...reference, facts }
+}
 
 export const referenceSchema = z.discriminatedUnion('kind', [
   geometryRefSchema,
