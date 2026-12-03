@@ -90,6 +90,101 @@ class ScriptRunnerTests(unittest.TestCase):
     @unittest.skipUnless(
         importlib.util.find_spec('build123d'), 'needs the build123d environment'
     )
+    def test_runner_reports_sources_in_pick_order_from_the_built_snapshot(self):
+        self.write(
+            'main.py',
+            'from parts.plate import make_plate\nshow(make_plate())\n',
+        )
+        helper = self.write(
+            'parts/plate.py', 'raise RuntimeError("saved code")\n'
+        )
+        manifest = Path(self.temporary.name) / 'overrides.json'
+        manifest.write_text(
+            json.dumps(
+                {
+                    str(helper): (
+                        'from build123d import Axis, Box, Cylinder, fillet\n'
+                        'def make_plate():\n'
+                        '    plate = Box(40, 30, 8)\n'
+                        '    drill = Cylinder(3, 20)\n'
+                        '    bored = plate - drill\n'
+                        '    corner = min(bored.edges().filter_by(Axis.Z),'
+                        ' key=lambda e: (e.center().X, e.center().Y))\n'
+                        '    return fillet(corner, 1)\n'
+                    )
+                }
+            ),
+            encoding='utf-8',
+        )
+        result = self.run_entry(
+            'runner.py', self.request(overrides_path=str(manifest))
+        )
+        payload = json.loads(result.stdout)
+        self.assertTrue(payload['ok'], payload.get('error'))
+        node = payload['shapes']['parts'][0]
+        source = node['provenance']
+        self.assertEqual(source['part'], {'file': 'parts/plate.py', 'line': 7})
+        facts = payload['instances'][node['shape']['ref']]['facts']
+        for kind in ('faces', 'edges'):
+            self.assertEqual(len(source[kind]), len(facts[kind]))
+            self.assertTrue(
+                any(location['line'] == 3 for location in source[kind])
+            )
+            for entity, location in zip(facts[kind], source[kind]):
+                radius = next(
+                    (
+                        fact['value']
+                        for fact in entity['facts']
+                        if fact['name'] == 'radius'
+                    ),
+                    None,
+                )
+                if radius == 3:
+                    self.assertEqual(
+                        location, {'file': 'parts/plate.py', 'line': 5}
+                    )
+                if radius == 1:
+                    self.assertEqual(
+                        location,
+                        {
+                            'file': 'parts/plate.py',
+                            'line': 7,
+                            **({'inferred': True} if kind == 'edges' else {}),
+                        },
+                    )
+        self.assertEqual(
+            sum(
+                location.get('inferred', False) for location in source['edges']
+            ),
+            4,
+        )
+
+    @unittest.skipUnless(
+        importlib.util.find_spec('build123d'), 'needs the build123d environment'
+    )
+    def test_runner_keeps_sources_separate_for_identical_meshes(self):
+        self.write(
+            'main.py',
+            'from build123d import Box, Sphere\n'
+            'first = Box(1, 2, 3)\n'
+            'second = Box(1, 2, 3)\n'
+            'show(first, second, Sphere(4))\n',
+        )
+        payload = json.loads(self.run_entry('runner.py', self.request()).stdout)
+        self.assertTrue(payload['ok'], payload.get('error'))
+        first, second, sphere = payload['shapes']['parts']
+        for node, line in ((first, 2), (second, 3)):
+            source = node['provenance']
+            expected = {'file': 'main.py', 'line': line}
+            self.assertEqual(source['part'], expected)
+            self.assertEqual(source['faces'], [expected] * 6)
+            self.assertEqual(source['edges'], [expected] * 12)
+        self.assertNotIn('provenance', sphere)
+        self.assertTrue(payload['instances'][sphere['shape']['ref']]['facts'])
+
+    @unittest.skipUnless(
+        importlib.util.find_spec('build123d'), 'needs the build123d environment'
+    )
     def test_runner_waiting_for_a_request_exits_when_its_parent_closes_stdin(
         self,
     ):
