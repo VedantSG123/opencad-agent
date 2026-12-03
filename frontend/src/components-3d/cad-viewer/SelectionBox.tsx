@@ -2,14 +2,16 @@ import { useThree } from '@react-three/fiber'
 import * as React from 'react'
 import * as THREE from 'three'
 
-import type { Bounds } from '@/kernels/build123d/bounds'
-
 const SELECTION_COLOR = '#e832e8'
 
 /** A flat part has a zero extent, which BoxGeometry cannot draw. */
 const MIN_EXTENT = 1e-4
 
-export function SelectionBox({ bounds }: { bounds: Bounds }) {
+export function SelectionBox({
+  bounds,
+}: {
+  bounds: { center: THREE.Vector3Tuple; size: THREE.Vector3Tuple }
+}) {
   const { invalidate } = useThree()
 
   const geometry = React.useMemo(() => {

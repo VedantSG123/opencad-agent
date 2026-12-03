@@ -17,7 +17,12 @@ import {
   runBuild123dProject,
   runBuild123dSource,
 } from '../utils/cad/build123d/run.js'
-import { AppError, createHandler, validateString } from '../utils/ipc-utils.js'
+import {
+  AppError,
+  createHandler,
+  onRendererUnload,
+  validateString,
+} from '../utils/ipc-utils.js'
 import { validatePath } from '../utils/workspace.js'
 
 function validateIdentity(request: Build123dRunIdentity): Build123dRunIdentity {
@@ -86,14 +91,7 @@ function ownedHandler<T, R>(
     const ownerId = sender.id
     if (!watchedOwners.has(sender)) {
       watchedOwners.add(sender)
-      sender.once('destroyed', () => cancelBuild123dOwner(ownerId))
-      sender.on('render-process-gone', () => cancelBuild123dOwner(ownerId))
-      sender.on(
-        'did-start-navigation',
-        (_event, _url, _inPlace, isMainFrame) => {
-          if (isMainFrame) cancelBuild123dOwner(ownerId)
-        },
-      )
+      onRendererUnload(sender, () => cancelBuild123dOwner(ownerId))
     }
     return createHandler((input: T) => execute(input, ownerId))(event, request)
   }
