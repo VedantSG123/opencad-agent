@@ -2,13 +2,15 @@ import { z } from 'zod'
 
 import type { GeometryPart } from './build.js'
 import type { GeometryRef } from './geometry.js'
-import type { ReferenceFact } from './geometry.js'
+import type { ReferenceFact, SourceLocation } from './geometry.js'
 import {
   factLabel,
   factValue,
   geometryRefSchema,
   geometryRefText,
   referenceFactSchema,
+  sourceLocationSchema,
+  sourceLocationText,
 } from './geometry.js'
 
 const partRefSchema = z.object({
@@ -16,6 +18,7 @@ const partRefSchema = z.object({
   /** The placed part's name, as the part tree shows it. */
   part: z.string(),
   facts: z.array(referenceFactSchema).optional(),
+  madeBy: sourceLocationSchema.optional(),
 })
 
 const fileRefSchema = z.object({
@@ -29,8 +32,9 @@ export type PartRef = z.infer<typeof partRefSchema>
 export function partReference(
   part: string,
   summary?: Extract<GeometryPart, { kind: 'brep' }>,
+  madeBy?: SourceLocation,
 ): PartRef {
-  const reference: PartRef = { kind: 'part', part }
+  const reference: PartRef = { kind: 'part', part, ...(madeBy && { madeBy }) }
   if (!summary) return reference
 
   const { bounds, surfaceArea, volume, centerOfMass } = summary
@@ -152,9 +156,10 @@ export function promptForModel(
 export function referenceText(ref: GeometryRef | PartRef): string {
   if (ref.kind !== 'part') return geometryRefText(ref)
   const name = `Part "${ref.part}"`
-  if (!ref.facts?.length) return name
+  const facts = ref.facts ?? []
   return [
-    `${name} (world coordinates)`,
-    ...ref.facts.map((fact) => `- ${factLabel(fact.name)}: ${factValue(fact)}`),
+    facts.length ? `${name} (world coordinates)` : name,
+    ...(ref.madeBy ? [sourceLocationText(ref.madeBy)] : []),
+    ...facts.map((fact) => `- ${factLabel(fact.name)}: ${factValue(fact)}`),
   ].join('\n')
 }

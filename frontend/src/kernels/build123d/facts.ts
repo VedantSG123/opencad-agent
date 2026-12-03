@@ -56,11 +56,15 @@ export function build123dReference(
       ? [{ type: found.type, facts: found.facts.filter(isReferenceFact) }]
       : []
   })
+  const sources =
+    kind === 'face' ? part.provenance?.faces : part.provenance?.edges
+  const madeBy = sources?.[index]
   return {
     part: part.name,
     kind,
     type: entity.type,
     facts: entity.facts.filter(isReferenceFact),
     ...(adjacentFaces.length > 0 && { adjacentFaces }),
+    ...(madeBy && { madeBy }),
   }
 }

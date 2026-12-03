@@ -56,6 +56,28 @@ const referencedFaceSchema = z.object({
   facts: z.array(referenceFactSchema),
 })
 
+export const sourceLocationSchema = z.object({
+  file: z
+    .string()
+    .refine(
+      (file) =>
+        ![':', '\\', '\r', '\n', '\0'].some((character) =>
+          file.includes(character),
+        ) &&
+        file
+          .split('/')
+          .every((segment) => segment && segment !== '.' && segment !== '..'),
+      { message: 'Source files must be relative to the project directory.' },
+    ),
+  line: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  inferred: z.literal(true).optional(),
+})
+export type SourceLocation = z.infer<typeof sourceLocationSchema>
+
+export function sourceLocationText(source: SourceLocation): string {
+  return `- Source: ${source.file}:${source.line}${source.inferred ? ' (inferred)' : ''}`
+}
+
 /**
  * A face or edge the user pointed at, frozen when they pointed at it.
  *
@@ -72,6 +94,7 @@ export const geometryRefSchema = z.object({
   type: z.string(),
   facts: z.array(referenceFactSchema),
   adjacentFaces: z.array(referencedFaceSchema).optional(),
+  madeBy: sourceLocationSchema.optional(),
 })
 export type GeometryRef = z.infer<typeof geometryRefSchema>
 
@@ -130,6 +153,7 @@ export function factValue(fact: EntityFact | ReferenceFact): string {
 export function geometryRefText(ref: GeometryRef): string {
   const lines = [
     `${factLabel(ref.kind)} of part "${ref.part}": ${geometryTypeLabel(ref.type)} (world coordinates)`,
+    ...(ref.madeBy ? [sourceLocationText(ref.madeBy)] : []),
     ...ref.facts.map((fact) => `- ${factLabel(fact.name)}: ${factValue(fact)}`),
   ]
   if (ref.adjacentFaces?.length) {

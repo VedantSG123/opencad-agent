@@ -94,6 +94,27 @@ describe('build123d preview protocol', () => {
     expect(parsed.instances[0].facts).toEqual(facts())
   })
 
+  test('keeps source locations on each placed part that shares a mesh', () => {
+    const value = preview()
+    value.instances[0].facts = facts()
+    const [first] = value.shapes.parts
+    first.provenance = { faces: [{ file: 'parts/plate.py', line: 3 }] }
+    const second = {
+      ...first,
+      id: '/assembly/other',
+      provenance: {
+        part: { file: 'main.py', line: 7 },
+        edges: [{ file: 'main.py', line: 7, inferred: true }],
+      },
+    }
+    value.shapes.parts.push(second)
+    const parsed = parseBuild123dResult(value)
+    expect(parsed.shapes.parts.map((part) => part.provenance)).toEqual([
+      first.provenance,
+      second.provenance,
+    ])
+  })
+
   test('accepts empty groups, reused instances, inline wires and inline vertices', () => {
     const value = preview()
     value.shapes.parts.push({
@@ -129,6 +150,14 @@ describe('build123d preview protocol', () => {
   })
 
   for (const [name, mutate, path] of [
+    [
+      'source locations that do not match the face facts',
+      (value) => {
+        value.instances[0].facts = facts()
+        value.shapes.parts[0].provenance = { faces: [null, null] }
+      },
+      'shapes.parts.0.provenance.faces',
+    ],
     [
       'face facts that do not match the face count',
       (value) => {

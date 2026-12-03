@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 import { geometrySummarySchema } from './build.js'
-import { entityFactSchema } from './geometry.js'
+import { entityFactSchema, sourceLocationSchema } from './geometry.js'
 
 const countSchema = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)
 const finiteSchema = z.number().finite()
@@ -218,6 +218,13 @@ const shapeNodeSchema = z.object({
   alpha: finiteSchema.min(0).max(1).optional(),
   renderback: z.boolean().optional(),
   bb: boundingBoxSchema.nullable().optional(),
+  provenance: z
+    .object({
+      part: sourceLocationSchema.optional(),
+      faces: z.array(sourceLocationSchema.nullable()).optional(),
+      edges: z.array(sourceLocationSchema.nullable()).optional(),
+    })
+    .optional(),
 })
 export type ShapeNode = z.infer<typeof shapeNodeSchema>
 
@@ -268,12 +275,24 @@ const previewSuccessSchema = z
           message: 'Assembly leaves must contain geometry.',
         })
       } else if ('ref' in node.shape) {
-        if (node.shape.ref >= result.instances.length)
+        const instance = result.instances[node.shape.ref]
+        if (!instance) {
           context.addIssue({
             code: 'custom',
             path: [...path, 'shape', 'ref'],
             message: 'Geometry reference is outside the instance list.',
           })
+        } else if (node.provenance) {
+          for (const kind of ['faces', 'edges'] as const) {
+            const sources = node.provenance[kind]
+            if (sources && sources.length !== instance.facts?.[kind].length)
+              context.addIssue({
+                code: 'custom',
+                path: [...path, 'provenance', kind],
+                message: 'Source locations must match the entity facts.',
+              })
+          }
+        }
       } else if (Object.keys(node.shape).length === 0) {
         context.addIssue({
           code: 'custom',

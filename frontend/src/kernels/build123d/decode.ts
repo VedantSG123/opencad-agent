@@ -40,6 +40,7 @@ export type DecodedPart = {
   instance: DecodedInstance
   location: ShapeLocation
   summary?: Extract<GeometryPart, { kind: 'brep' }>
+  provenance?: ShapeNode['provenance']
   color?: string
   alpha?: number
   /** Draw the far side of the faces too. */
@@ -268,6 +269,7 @@ function collectParts(
     name: node.name,
     instance,
     location,
+    ...(node.provenance && { provenance: node.provenance }),
     color: typeof node.color === 'string' ? node.color : undefined,
     alpha: node.alpha,
     renderback: node.renderback === true,
