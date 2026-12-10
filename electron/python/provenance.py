@@ -33,6 +33,11 @@ _Shape = TypeVar('_Shape', bound=Shape)
 _Operation = Literal['primitive', 'cut', 'fillet']
 
 
+def _unplaced(shape: TopoDS_Shape) -> TopoDS_Shape:
+    # The shape map compares locations, and placing a shape changes only its location.
+    return shape.Located(TopLoc_Location())
+
+
 class Provenance:
     def __init__(self, project: Path) -> None:
         self._project = project.resolve()
@@ -74,15 +79,16 @@ class Provenance:
             return {'file': file, 'line': frame.f_lineno}
         return None
 
+    def _index(self, shape: TopoDS_Shape) -> int:
+        return self._shape_index.Add(_unplaced(shape))
+
     def _set_shape_source(
         self, shape: TopoDS_Shape, source: SourceLocation
     ) -> None:
-        index = self._shape_index.Add(shape)
-        self._sources[index] = source
+        self._sources[self._index(shape)] = source
 
     def _find_shape_source(self, shape: TopoDS_Shape) -> SourceLocation | None:
-        index = self._shape_index.FindIndex(shape)
-        return self._sources.get(index)
+        return self._sources.get(self._shape_index.FindIndex(_unplaced(shape)))
 
     def _record_shape_sources(
         self, shape: Shape, source: SourceLocation, operation: _Operation
@@ -91,8 +97,7 @@ class Provenance:
             return
 
         for body in [shape, *shape.solids()]:
-            index = self._shape_index.Add(body.wrapped)
-            self._sources.setdefault(index, source)
+            self._sources.setdefault(self._index(body.wrapped), source)
 
         faces = shape.faces()
         edges = shape.edges()
@@ -171,7 +176,6 @@ class Provenance:
     def _entity_sources(
         self,
         shape: TopoDS_Shape,
-        location: TopLoc_Location,
         kind: TopAbs_ShapeEnum,
         facts: Sequence[EntityFacts],
     ) -> list[SourceLocation | None]:
@@ -184,29 +188,21 @@ class Provenance:
         sources: list[SourceLocation | None] = []
         for fact in facts:
             entity = indexed.FindKey(fact['ordinal'])
-            placed_entity = entity.Moved(location)
-            sources.append(self._find_shape_source(placed_entity))
+            sources.append(self._find_shape_source(entity))
         return sources
 
     def _part_sources(
-        self,
-        shape: TopoDS_Shape,
-        location: TopLoc_Location,
-        facts: InstanceFacts | None,
+        self, shape: TopoDS_Shape, facts: InstanceFacts | None
     ) -> PartProvenance:
         result: PartProvenance = {}
-        source = self._find_shape_source(shape.Moved(location))
+        source = self._find_shape_source(shape)
         if source is not None:
             result['part'] = source
         if facts is None:
             return result
 
-        face_sources = self._entity_sources(
-            shape, location, TopAbs_FACE, facts['faces']
-        )
-        edge_sources = self._entity_sources(
-            shape, location, TopAbs_EDGE, facts['edges']
-        )
+        face_sources = self._entity_sources(shape, TopAbs_FACE, facts['faces'])
+        edge_sources = self._entity_sources(shape, TopAbs_EDGE, facts['edges'])
         if any(face_sources):
             result['faces'] = face_sources
         if any(edge_sources):
@@ -222,21 +218,14 @@ class Provenance:
     ) -> None:
         if not self._sources:
             return
-        placed_parts: dict[str, tuple[TopoDS_Shape, TopLoc_Location]] = {}
+        placed_parts: dict[str, TopoDS_Shape] = {}
 
-        def collect_placed_parts(
-            node: OcpGroup | OcpObject, parent_location: TopLoc_Location
-        ) -> None:
-            location = parent_location
-            if node.loc is not None:
-                location = parent_location * node.loc
-
+        def collect_placed_parts(node: OcpGroup | OcpObject) -> None:
             if isinstance(node, OcpGroup):
                 for child in node.objects:
-                    collect_placed_parts(child, location)
+                    collect_placed_parts(child)
             elif node.id is not None and node.ref is not None:
-                native_shape = instances[node.ref]['obj']
-                placed_parts[node.id] = native_shape, location
+                placed_parts[node.id] = instances[node.ref]['obj']
 
         def attach_to_preview_node(node: dict[str, object]) -> None:
             children = node.get('parts')
@@ -254,12 +243,11 @@ class Provenance:
             mesh_index = shape.get('ref')
             if part_id not in placed_parts or not isinstance(mesh_index, int):
                 return
-            native_shape, location = placed_parts[part_id]
             provenance = self._part_sources(
-                native_shape, location, facts[mesh_index]
+                placed_parts[part_id], facts[mesh_index]
             )
             if provenance:
                 node['provenance'] = provenance
 
-        collect_placed_parts(group, TopLoc_Location())
+        collect_placed_parts(group)
         attach_to_preview_node(shapes)

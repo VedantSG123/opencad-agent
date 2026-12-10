@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from collections import Counter
 from pathlib import Path
 
 RUNNER_DIRECTORY = Path(__file__).resolve().parents[2] / 'python'
@@ -181,6 +182,40 @@ class ScriptRunnerTests(unittest.TestCase):
             self.assertEqual(source['edges'], [expected] * 12)
         self.assertNotIn('provenance', sphere)
         self.assertTrue(payload['instances'][sphere['shape']['ref']]['facts'])
+
+    @unittest.skipUnless(
+        importlib.util.find_spec('build123d'), 'needs the build123d environment'
+    )
+    def test_runner_keeps_sources_of_placed_shapes(self):
+        self.write(
+            'main.py',
+            'from build123d import Box, BuildPart, Cylinder, Locations, Pos\n'
+            'moved = Pos(20, 0, 0) * Box(10, 10, 10)\n'
+            'with BuildPart() as placed:\n'
+            '    with Locations((0, 40, 0)):\n'
+            '        Box(10, 10, 10)\n'
+            'plate = Pos(0, -40, 0) * Box(10, 10, 10)\n'
+            'bored = plate - Pos(0, -40, 0) * Cylinder(2, 20)\n'
+            'show(moved, placed.part, bored)\n',
+        )
+        payload = json.loads(self.run_entry('runner.py', self.request()).stdout)
+        self.assertTrue(payload['ok'], payload.get('error'))
+
+        def lines(node, kind):
+            return Counter(
+                source and source['line']
+                for source in node.get('provenance', {}).get(kind, [])
+            )
+
+        moved, placed, bored = payload['shapes']['parts']
+        self.assertEqual(lines(moved, 'faces'), {2: 6}, 'Pos * Box faces')
+        self.assertEqual(lines(moved, 'edges'), {2: 12}, 'Pos * Box edges')
+        self.assertEqual(lines(placed, 'faces'), {5: 6}, 'Locations faces')
+        self.assertEqual(lines(placed, 'edges'), {5: 12}, 'Locations edges')
+        self.assertEqual(
+            lines(bored, 'faces'), {6: 4, 7: 3}, 'placed cut keeps box sides'
+        )
+        self.assertEqual(lines(bored, 'edges'), {6: 12, 7: 3})
 
     @unittest.skipUnless(
         importlib.util.find_spec('build123d'), 'needs the build123d environment'
