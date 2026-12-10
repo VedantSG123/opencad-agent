@@ -210,6 +210,9 @@ export class PythonProcess {
           )
           return
         }
+        if (stderr.trim()) {
+          console.warn(`The Python runner wrote to stderr:\n${stderr.trim()}`)
+        }
 
         try {
           resolve(request.parseResult(payload))

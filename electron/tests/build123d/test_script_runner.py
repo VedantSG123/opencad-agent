@@ -220,6 +220,34 @@ class ScriptRunnerTests(unittest.TestCase):
     @unittest.skipUnless(
         importlib.util.find_spec('build123d'), 'needs the build123d environment'
     )
+    def test_a_tracing_failure_drops_sources_but_keeps_the_build(self):
+        self.write(
+            'main.py',
+            'from build123d import Box, Cylinder\n'
+            'from build123d.topology.history import ShapeHistory\n'
+            'def broken(cls, shape):\n'
+            '    raise RuntimeError("history unavailable")\n'
+            'ShapeHistory.of = classmethod(broken)\n'
+            'plate = Box(10, 10, 10)\n'
+            'print("built")\n'
+            'show(plate - Cylinder(2, 20))\n',
+        )
+        result = self.run_entry('runner.py', self.request())
+        payload = json.loads(result.stdout)
+        self.assertTrue(payload['ok'], payload.get('error'))
+        self.assertEqual(payload['logs'], 'built\n', 'script logs stay clean')
+        [node] = payload['shapes']['parts']
+        self.assertNotIn('provenance', node, 'no partial sources')
+        self.assertEqual(
+            len(payload['instances'][node['shape']['ref']]['facts']['faces']),
+            7,
+        )
+        self.assertEqual(result.stderr.count('Source tracing stopped'), 1)
+        self.assertIn('RuntimeError: history unavailable', result.stderr)
+
+    @unittest.skipUnless(
+        importlib.util.find_spec('build123d'), 'needs the build123d environment'
+    )
     def test_runner_waiting_for_a_request_exits_when_its_parent_closes_stdin(
         self,
     ):

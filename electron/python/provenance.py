@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+import traceback
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from functools import wraps
@@ -44,6 +45,18 @@ class Provenance:
         self._project_files: dict[str, str | None] = {}
         self._shape_index = TopTools_IndexedMapOfShape()
         self._sources: dict[int, SourceLocation] = {}
+        self._failed = False
+
+    def _fail(self) -> None:
+        self._failed = True
+        self._sources.clear()
+        # execute() redirects sys.stderr into the script's own logs.
+        stderr = sys.__stderr__
+        if stderr is not None:
+            stderr.write(
+                'Source tracing stopped; this build has no source lines.\n'
+                + traceback.format_exc()
+            )
 
     def _project_file(self, filename: str) -> str | None:
         if filename in self._project_files:
@@ -128,6 +141,18 @@ class Provenance:
                 if not has_source and not trace.is_untouched(handle):
                     self._set_shape_source(handle, {**source, 'inferred': True})
 
+    def _record(
+        self, shape: Shape, caller: FrameType, operation: _Operation
+    ) -> None:
+        if self._failed:
+            return
+        try:
+            source = self._caller_source(caller)
+            if source is not None:
+                self._record_shape_sources(shape, source, operation)
+        except Exception:
+            self._fail()
+
     def _wrap_constructor(
         self, original: Callable[Concatenate[_Shape, _P], None]
     ) -> Callable[Concatenate[_Shape, _P], None]:
@@ -135,10 +160,9 @@ class Provenance:
         def wrapped(
             shape: _Shape, /, *args: _P.args, **kwargs: _P.kwargs
         ) -> None:
-            source = self._caller_source(sys._getframe(1))
+            caller = sys._getframe(1)
             original(shape, *args, **kwargs)
-            if source is not None:
-                self._record_shape_sources(shape, source, 'primitive')
+            self._record(shape, caller, 'primitive')
 
         return wrapped
 
@@ -149,10 +173,9 @@ class Provenance:
     ) -> Callable[_P, _Shape]:
         @wraps(original)
         def wrapped(*args: _P.args, **kwargs: _P.kwargs) -> _Shape:
-            source = self._caller_source(sys._getframe(1))
+            caller = sys._getframe(1)
             result = original(*args, **kwargs)
-            if source is not None:
-                self._record_shape_sources(result, source, operation)
+            self._record(result, caller, operation)
             return result
 
         return wrapped
@@ -219,6 +242,7 @@ class Provenance:
         if not self._sources:
             return
         placed_parts: dict[str, TopoDS_Shape] = {}
+        found: list[tuple[dict[str, object], PartProvenance]] = []
 
         def collect_placed_parts(node: OcpGroup | OcpObject) -> None:
             if isinstance(node, OcpGroup):
@@ -247,7 +271,13 @@ class Provenance:
                 placed_parts[part_id], facts[mesh_index]
             )
             if provenance:
-                node['provenance'] = provenance
+                found.append((node, provenance))
 
-        collect_placed_parts(group)
-        attach_to_preview_node(shapes)
+        try:
+            collect_placed_parts(group)
+            attach_to_preview_node(shapes)
+        except Exception:
+            self._fail()
+            return
+        for node, provenance in found:
+            node['provenance'] = provenance
