@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from 'bun:test'
+import { afterEach, describe, expect, spyOn, test } from 'bun:test'
 import { existsSync, readFileSync, watch } from 'node:fs'
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -102,6 +102,24 @@ describe.skipIf(!python)('Python process lifecycle', () => {
       code: 'RUNNER_FAILED',
       message: 'native failure after output',
     })
+  })
+
+  test('a successful run warns with what the runner wrote to stderr', async () => {
+    const warn = spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const noisy = await fixture(
+        'import sys\nprint("Source tracing stopped", file=sys.stderr)\nprint("{\\"ok\\": true}")',
+      )
+      const quiet = await fixture('print("{\\"ok\\": true}")')
+      const signal = new AbortController().signal
+      expect(await run(noisy, { signal })).toEqual({ ok: true })
+      expect(await run(quiet, { signal })).toEqual({ ok: true })
+      expect(warn.mock.calls).toEqual([
+        ['The Python runner wrote to stderr:\nSource tracing stopped'],
+      ])
+    } finally {
+      warn.mockRestore()
+    }
   })
 
   test('invalid result fields are diagnosed by the required result parser', async () => {

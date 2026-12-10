@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from collections import Counter
 from pathlib import Path
 
 RUNNER_DIRECTORY = Path(__file__).resolve().parents[2] / 'python'
@@ -86,6 +87,163 @@ class ScriptRunnerTests(unittest.TestCase):
         self.assertTrue(payload['ok'], payload.get('error'))
         self.assertEqual(len(payload['instances']), 1)
         self.assertEqual(payload['instances'][0]['triangles']['shape'], [36])
+
+    @unittest.skipUnless(
+        importlib.util.find_spec('build123d'), 'needs the build123d environment'
+    )
+    def test_runner_reports_sources_in_pick_order_from_the_built_snapshot(self):
+        self.write(
+            'main.py',
+            'from parts.plate import make_plate\nshow(make_plate())\n',
+        )
+        helper = self.write(
+            'parts/plate.py', 'raise RuntimeError("saved code")\n'
+        )
+        manifest = Path(self.temporary.name) / 'overrides.json'
+        manifest.write_text(
+            json.dumps(
+                {
+                    str(helper): (
+                        'from build123d import Axis, Box, Cylinder, fillet\n'
+                        'def make_plate():\n'
+                        '    plate = Box(40, 30, 8)\n'
+                        '    drill = Cylinder(3, 20)\n'
+                        '    bored = plate - drill\n'
+                        '    corner = min(bored.edges().filter_by(Axis.Z),'
+                        ' key=lambda e: (e.center().X, e.center().Y))\n'
+                        '    return fillet(corner, 1)\n'
+                    )
+                }
+            ),
+            encoding='utf-8',
+        )
+        result = self.run_entry(
+            'runner.py', self.request(overrides_path=str(manifest))
+        )
+        payload = json.loads(result.stdout)
+        self.assertTrue(payload['ok'], payload.get('error'))
+        node = payload['shapes']['parts'][0]
+        source = node['provenance']
+        self.assertEqual(source['part'], {'file': 'parts/plate.py', 'line': 7})
+        facts = payload['instances'][node['shape']['ref']]['facts']
+        for kind in ('faces', 'edges'):
+            self.assertEqual(len(source[kind]), len(facts[kind]))
+            self.assertTrue(
+                any(location['line'] == 3 for location in source[kind])
+            )
+            for entity, location in zip(facts[kind], source[kind]):
+                radius = next(
+                    (
+                        fact['value']
+                        for fact in entity['facts']
+                        if fact['name'] == 'radius'
+                    ),
+                    None,
+                )
+                if radius == 3:
+                    self.assertEqual(
+                        location, {'file': 'parts/plate.py', 'line': 5}
+                    )
+                if radius == 1:
+                    self.assertEqual(
+                        location,
+                        {
+                            'file': 'parts/plate.py',
+                            'line': 7,
+                            **({'inferred': True} if kind == 'edges' else {}),
+                        },
+                    )
+        self.assertEqual(
+            sum(
+                location.get('inferred', False) for location in source['edges']
+            ),
+            4,
+        )
+
+    @unittest.skipUnless(
+        importlib.util.find_spec('build123d'), 'needs the build123d environment'
+    )
+    def test_runner_keeps_sources_separate_for_identical_meshes(self):
+        self.write(
+            'main.py',
+            'from build123d import Box, Sphere\n'
+            'first = Box(1, 2, 3)\n'
+            'second = Box(1, 2, 3)\n'
+            'show(first, second, Sphere(4))\n',
+        )
+        payload = json.loads(self.run_entry('runner.py', self.request()).stdout)
+        self.assertTrue(payload['ok'], payload.get('error'))
+        first, second, sphere = payload['shapes']['parts']
+        for node, line in ((first, 2), (second, 3)):
+            source = node['provenance']
+            expected = {'file': 'main.py', 'line': line}
+            self.assertEqual(source['part'], expected)
+            self.assertEqual(source['faces'], [expected] * 6)
+            self.assertEqual(source['edges'], [expected] * 12)
+        self.assertNotIn('provenance', sphere)
+        self.assertTrue(payload['instances'][sphere['shape']['ref']]['facts'])
+
+    @unittest.skipUnless(
+        importlib.util.find_spec('build123d'), 'needs the build123d environment'
+    )
+    def test_runner_keeps_sources_of_placed_shapes(self):
+        self.write(
+            'main.py',
+            'from build123d import Box, BuildPart, Cylinder, Locations, Pos\n'
+            'moved = Pos(20, 0, 0) * Box(10, 10, 10)\n'
+            'with BuildPart() as placed:\n'
+            '    with Locations((0, 40, 0)):\n'
+            '        Box(10, 10, 10)\n'
+            'plate = Pos(0, -40, 0) * Box(10, 10, 10)\n'
+            'bored = plate - Pos(0, -40, 0) * Cylinder(2, 20)\n'
+            'show(moved, placed.part, bored)\n',
+        )
+        payload = json.loads(self.run_entry('runner.py', self.request()).stdout)
+        self.assertTrue(payload['ok'], payload.get('error'))
+
+        def lines(node, kind):
+            return Counter(
+                source and source['line']
+                for source in node.get('provenance', {}).get(kind, [])
+            )
+
+        moved, placed, bored = payload['shapes']['parts']
+        self.assertEqual(lines(moved, 'faces'), {2: 6}, 'Pos * Box faces')
+        self.assertEqual(lines(moved, 'edges'), {2: 12}, 'Pos * Box edges')
+        self.assertEqual(lines(placed, 'faces'), {5: 6}, 'Locations faces')
+        self.assertEqual(lines(placed, 'edges'), {5: 12}, 'Locations edges')
+        self.assertEqual(
+            lines(bored, 'faces'), {6: 4, 7: 3}, 'placed cut keeps box sides'
+        )
+        self.assertEqual(lines(bored, 'edges'), {6: 12, 7: 3})
+
+    @unittest.skipUnless(
+        importlib.util.find_spec('build123d'), 'needs the build123d environment'
+    )
+    def test_a_tracing_failure_drops_sources_but_keeps_the_build(self):
+        self.write(
+            'main.py',
+            'from build123d import Box, Cylinder\n'
+            'from build123d.topology.history import ShapeHistory\n'
+            'def broken(cls, shape):\n'
+            '    raise RuntimeError("history unavailable")\n'
+            'ShapeHistory.of = classmethod(broken)\n'
+            'plate = Box(10, 10, 10)\n'
+            'print("built")\n'
+            'show(plate - Cylinder(2, 20))\n',
+        )
+        result = self.run_entry('runner.py', self.request())
+        payload = json.loads(result.stdout)
+        self.assertTrue(payload['ok'], payload.get('error'))
+        self.assertEqual(payload['logs'], 'built\n', 'script logs stay clean')
+        [node] = payload['shapes']['parts']
+        self.assertNotIn('provenance', node, 'no partial sources')
+        self.assertEqual(
+            len(payload['instances'][node['shape']['ref']]['facts']['faces']),
+            7,
+        )
+        self.assertEqual(result.stderr.count('Source tracing stopped'), 1)
+        self.assertIn('RuntimeError: history unavailable', result.stderr)
 
     @unittest.skipUnless(
         importlib.util.find_spec('build123d'), 'needs the build123d environment'
