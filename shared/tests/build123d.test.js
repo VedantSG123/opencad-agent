@@ -98,13 +98,20 @@ describe('build123d preview protocol', () => {
     const value = preview()
     value.instances[0].facts = facts()
     const [first] = value.shapes.parts
-    first.provenance = { faces: [{ file: 'parts/plate.py', line: 3 }] }
+    first.provenance = {
+      faces: [
+        {
+          madeBy: { file: 'parts/plate.py', line: 3 },
+          changedBy: { file: 'parts/plate.py', line: 5 },
+        },
+      ],
+    }
     const second = {
       ...first,
       id: '/assembly/other',
       provenance: {
         part: { file: 'main.py', line: 7 },
-        edges: [{ file: 'main.py', line: 7, inferred: true }],
+        edges: [{ madeBy: { file: 'main.py', line: 7, inferred: true } }],
       },
     }
     value.shapes.parts.push(second)
@@ -157,6 +164,16 @@ describe('build123d preview protocol', () => {
         value.shapes.parts[0].provenance = { faces: [null, null] }
       },
       'shapes.parts.0.provenance.faces',
+    ],
+    [
+      'a face source without the call that made it',
+      (value) => {
+        value.instances[0].facts = facts()
+        value.shapes.parts[0].provenance = {
+          faces: [{ file: 'main.py', line: 3 }],
+        }
+      },
+      'shapes.parts.0.provenance.faces.0.madeBy',
     ],
     [
       'face facts that do not match the face count',

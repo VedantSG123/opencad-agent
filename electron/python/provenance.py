@@ -23,6 +23,7 @@ from ocp_tessellate.types import Instance
 
 from pipeline_types import (
     EntityFacts,
+    EntitySource,
     InstanceFacts,
     PartProvenance,
     SourceLocation,
@@ -74,12 +75,21 @@ def _sub_shapes(
     ]
 
 
+def _entity_source(
+    made_by: SourceLocation, changed_by: SourceLocation
+) -> EntitySource:
+    same_file = made_by['file'] == changed_by['file']
+    if same_file and made_by['line'] == changed_by['line']:
+        return {'madeBy': made_by}
+    return {'madeBy': made_by, 'changedBy': changed_by}
+
+
 class Provenance:
     def __init__(self, project: Path) -> None:
         self._project = project.resolve()
         self._project_files: dict[str, str | None] = {}
         self._shape_index = TopTools_IndexedMapOfShape()
-        self._sources: dict[int, SourceLocation] = {}
+        self._sources: dict[int, EntitySource] = {}
         self._failed = False
         self._depth = 0
 
@@ -132,12 +142,27 @@ class Provenance:
         return self._shape_index.Add(_unplaced(shape))
 
     def _set_shape_source(
-        self, shape: TopoDS_Shape, source: SourceLocation
+        self, shape: TopoDS_Shape, source: EntitySource
     ) -> None:
         self._sources[self._index(shape)] = source
 
-    def _find_shape_source(self, shape: TopoDS_Shape) -> SourceLocation | None:
+    def _find_shape_source(self, shape: TopoDS_Shape) -> EntitySource | None:
         return self._sources.get(self._shape_index.FindIndex(_unplaced(shape)))
+
+    def _origins(
+        self, history: ShapeHistory, inputs: Sequence[TopoDS_Shape]
+    ) -> dict[int, SourceLocation]:
+        origins: dict[int, SourceLocation] = {}
+        for kind in (TopAbs_FACE, TopAbs_EDGE):
+            for entity in (
+                e for item in inputs for e in _sub_shapes(item, kind)
+            ):
+                recorded = self._find_shape_source(entity)
+                if recorded is None:
+                    continue
+                for output in history.modified(entity):
+                    origins.setdefault(self._index(output), recorded['madeBy'])
+        return origins
 
     def _record_shape_sources(
         self, shape: Shape, source: SourceLocation
@@ -146,27 +171,34 @@ class Provenance:
             return
 
         for body in [shape, *shape.solids()]:
-            self._sources.setdefault(self._index(body.wrapped), source)
+            self._sources.setdefault(
+                self._index(body.wrapped), {'madeBy': source}
+            )
 
-        history = ShapeHistory.of(shape)
-        trace = (
-            None
-            if history is None
-            else history.trace([*history.before, *history.brought])
-        )
-        for handle in [
+        entities = [
             *_sub_shapes(shape.wrapped, TopAbs_FACE),
             *_sub_shapes(shape.wrapped, TopAbs_EDGE),
-        ]:
+        ]
+        history = ShapeHistory.of(shape)
+        if history is None:
+            for handle in entities:
+                if self._find_shape_source(handle) is None:
+                    self._set_shape_source(handle, {'madeBy': source})
+            return
+
+        inputs = [*history.before, *history.brought]
+        trace = history.trace(inputs)
+        origins = self._origins(history, inputs)
+        for handle in entities:
             has_source = self._find_shape_source(handle) is not None
-            if trace is None:
-                if not has_source:
-                    self._set_shape_source(handle, source)
-            elif trace.is_generated(handle) or trace.is_modified(handle):
-                self._set_shape_source(handle, source)
+            if trace.is_generated(handle) or trace.is_modified(handle):
+                made_by = origins.get(self._index(handle), source)
+                self._set_shape_source(handle, _entity_source(made_by, source))
             elif not has_source and not trace.is_untouched(handle):
                 # OCCT's history leaves out some of what an operation makes, such as a fillet's boundary edges.
-                self._set_shape_source(handle, {**source, 'inferred': True})
+                self._set_shape_source(
+                    handle, {'madeBy': {**source, 'inferred': True}}
+                )
 
     def _record(self, result: object, caller: FrameType) -> None:
         if not isinstance(result, Shape):
@@ -213,7 +245,7 @@ class Provenance:
         shape: TopoDS_Shape,
         kind: TopAbs_ShapeEnum,
         facts: Sequence[EntityFacts],
-    ) -> list[SourceLocation | None]:
+    ) -> list[EntitySource | None]:
         entities = _sub_shapes(shape, kind)
         if any(fact['ordinal'] > len(entities) for fact in facts):
             return []
@@ -226,9 +258,9 @@ class Provenance:
         self, shape: TopoDS_Shape, facts: InstanceFacts | None
     ) -> PartProvenance:
         result: PartProvenance = {}
-        source = self._find_shape_source(shape)
-        if source is not None:
-            result['part'] = source
+        body = self._find_shape_source(shape)
+        if body is not None:
+            result['part'] = body['madeBy']
         if facts is None:
             return result
 

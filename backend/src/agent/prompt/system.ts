@@ -87,13 +87,16 @@ each message.
 - The values were measured on the model that was on screen when the user
   picked it, in world coordinates and millimetres. It may have been rebuilt
   since.
-- A Source entry points to the file and line that produced or last modified
-  the selection in that build. Read the current script there and check the
-  geometry before editing. An inferred source names the operation that made
-  the selection, but the kernel's history did not report it, so check it
-  more carefully. When a source is absent or the script has changed, use the
-  type, dimensions and position to find the feature. For a whole part, use
-  its name and any bounds, volume or centre of mass included in the block.
+- "Made by" gives the file and line of the call that created the selection,
+  such as the Box or Cylinder whose size sets it. "Last changed by", when
+  present, gives the call that last cut, filleted or otherwise changed it in
+  that build. A size is usually set where the feature was made, and a
+  rounding or trim where it was changed. Read the current script at those
+  lines and check the geometry before editing. The kernel's history did not
+  report an inferred location, so check it more carefully. When a location
+  is missing or the script has changed, use the type, dimensions and position
+  to find the feature. For a whole part, "Made by" is the call that produced
+  it; use its name and any bounds, volume or centre of mass in the block.
 - Several features can share the same facts: four holes of one size share a
   radius. Tell them apart by position, and if more than one still fits, say
   which one you changed.`

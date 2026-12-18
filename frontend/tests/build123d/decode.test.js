@@ -79,7 +79,14 @@ describe('build123d geometry decoding', () => {
       edges: [{ ordinal: 1, type: 'LINE', facts: [] }],
     }
     const [first] = result.shapes.parts
-    first.provenance = { faces: [{ file: 'parts/plate.py', line: 3 }] }
+    first.provenance = {
+      faces: [
+        {
+          madeBy: { file: 'parts/plate.py', line: 3 },
+          changedBy: { file: 'parts/plate.py', line: 5 },
+        },
+      ],
+    }
     const second = {
       ...first,
       id: 'second',
@@ -87,7 +94,7 @@ describe('build123d geometry decoding', () => {
       provenance: {
         part: { file: 'main.py', line: 7 },
         faces: [null],
-        edges: [{ file: 'main.py', line: 7, inferred: true }],
+        edges: [{ madeBy: { file: 'main.py', line: 7, inferred: true } }],
       },
     }
     result.shapes.parts.push(second)
@@ -98,16 +105,34 @@ describe('build123d geometry decoding', () => {
       { kind: 'face', partId: 'second', index: 0 },
     ]
     const references = build123dSelectedReferences(decodeModel(result), picks)
-    first.provenance = { faces: [{ file: 'parts/plate.py', line: 30 }] }
+    first.provenance = {
+      faces: [{ madeBy: { file: 'parts/plate.py', line: 30 } }],
+    }
     const rebuilt = build123dSelectedReferences(decodeModel(result), picks)
     expect(rebuilt[1].madeBy.line).toBe(30)
+    expect(rebuilt[1].changedBy).toBeUndefined()
     expect(
-      references.map(({ kind, part, madeBy }) => [kind, part, madeBy]),
+      references.map(({ kind, part, madeBy, changedBy }) => [
+        kind,
+        part,
+        madeBy,
+        changedBy,
+      ]),
     ).toEqual([
-      ['edge', 'second plate', { file: 'main.py', line: 7, inferred: true }],
-      ['face', 'triangle', { file: 'parts/plate.py', line: 3 }],
-      ['part', 'second plate', { file: 'main.py', line: 7 }],
-      ['face', 'second plate', undefined],
+      [
+        'edge',
+        'second plate',
+        { file: 'main.py', line: 7, inferred: true },
+        undefined,
+      ],
+      [
+        'face',
+        'triangle',
+        { file: 'parts/plate.py', line: 3 },
+        { file: 'parts/plate.py', line: 5 },
+      ],
+      ['part', 'second plate', { file: 'main.py', line: 7 }, undefined],
+      ['face', 'second plate', undefined, undefined],
     ])
   })
 

@@ -9,8 +9,8 @@ import {
   geometryRefSchema,
   geometryRefText,
   referenceFactSchema,
+  sourceLines,
   sourceLocationSchema,
-  sourceLocationText,
 } from './geometry.js'
 
 const partRefSchema = z.object({
@@ -159,7 +159,7 @@ export function referenceText(ref: GeometryRef | PartRef): string {
   const facts = ref.facts ?? []
   return [
     facts.length ? `${name} (world coordinates)` : name,
-    ...(ref.madeBy ? [sourceLocationText(ref.madeBy)] : []),
+    ...sourceLines(ref),
     ...facts.map((fact) => `- ${factLabel(fact.name)}: ${factValue(fact)}`),
   ].join('\n')
 }

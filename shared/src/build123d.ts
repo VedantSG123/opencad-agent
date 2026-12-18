@@ -1,7 +1,11 @@
 import { z } from 'zod'
 
 import { geometrySummarySchema } from './build.js'
-import { entityFactSchema, sourceLocationSchema } from './geometry.js'
+import {
+  entityFactSchema,
+  entitySourceSchema,
+  sourceLocationSchema,
+} from './geometry.js'
 
 const countSchema = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)
 const finiteSchema = z.number().finite()
@@ -221,8 +225,8 @@ const shapeNodeSchema = z.object({
   provenance: z
     .object({
       part: sourceLocationSchema.optional(),
-      faces: z.array(sourceLocationSchema.nullable()).optional(),
-      edges: z.array(sourceLocationSchema.nullable()).optional(),
+      faces: z.array(entitySourceSchema.nullable()).optional(),
+      edges: z.array(entitySourceSchema.nullable()).optional(),
     })
     .optional(),
 })

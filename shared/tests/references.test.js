@@ -155,41 +155,48 @@ describe('prompt for the model', () => {
     ).toBe('move [part 1]\n\n<reference id="1">\nPart "boss"\n</reference>')
   })
 
-  test('the agent receives file and line for parts, faces, and inferred edges', () => {
+  test('the agent receives the call that made each selection and the call that last changed it', () => {
     const madeBy = { file: 'parts/bracket.py', line: 7 }
     const refs = [
       { ...rim, madeBy: { ...madeBy, inferred: true } },
-      { ...top, madeBy: { ...madeBy, line: 5 } },
+      {
+        ...top,
+        madeBy: { ...madeBy, line: 3 },
+        changedBy: { ...madeBy, line: 5 },
+      },
       { kind: 'part', part: 'boss', madeBy },
     ]
     const references = refs.map((ref, index) =>
       messageReferenceSchema.parse({ id: index + 1, ref }),
     )
-    expect(references.map(({ ref }) => ref.madeBy)).toEqual(
-      refs.map((ref) => ref.madeBy),
-    )
     const prompt = promptForModel(
       refs.map((ref, index) => referenceLink(ref.kind, index + 1)).join(' '),
       references,
     )
-    expect(prompt.match(/^- Source: .*$/gm)).toEqual([
-      '- Source: parts/bracket.py:7 (inferred)',
-      '- Source: parts/bracket.py:5',
-      '- Source: parts/bracket.py:7',
+    expect(prompt.match(/^- (Made|Last changed) by: .*$/gm)).toEqual([
+      '- Made by: parts/bracket.py:7 (inferred)',
+      '- Made by: parts/bracket.py:3',
+      '- Last changed by: parts/bracket.py:5',
+      '- Made by: parts/bracket.py:7',
     ])
   })
 
   test('source locations require a project-relative path and a positive line', () => {
-    for (const madeBy of [
+    const valid = { file: 'main.py', line: 1 }
+    for (const source of [
       { file: '../external.py', line: 1 },
       { file: 'C:/external.py', line: 1 },
       { file: '/external.py', line: 1 },
       { file: 'main.py', line: 0 },
     ]) {
-      expect(
-        messageReferenceSchema.safeParse({ id: 1, ref: { ...rim, madeBy } })
-          .success,
-      ).toBe(false)
+      for (const ref of [
+        { ...rim, madeBy: source },
+        { ...rim, madeBy: valid, changedBy: source },
+      ]) {
+        expect(messageReferenceSchema.safeParse({ id: 1, ref }).success).toBe(
+          false,
+        )
+      }
     }
   })
 

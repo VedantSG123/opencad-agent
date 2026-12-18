@@ -67,7 +67,12 @@ class SourceLocation(TypedDict):
     inferred: NotRequired[Literal[True]]
 
 
+class EntitySource(TypedDict):
+    madeBy: SourceLocation
+    changedBy: NotRequired[SourceLocation]
+
+
 class PartProvenance(TypedDict, total=False):
     part: SourceLocation
-    faces: list[SourceLocation | None]
-    edges: list[SourceLocation | None]
+    faces: list[EntitySource | None]
+    edges: list[EntitySource | None]

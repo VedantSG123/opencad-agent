@@ -126,11 +126,13 @@ class ScriptRunnerTests(unittest.TestCase):
         source = node['provenance']
         self.assertEqual(source['part'], {'file': 'parts/plate.py', 'line': 7})
         facts = payload['instances'][node['shape']['ref']]['facts']
+        plate = {'file': 'parts/plate.py', 'line': 3}
+        drill = {'file': 'parts/plate.py', 'line': 4}
+        bored = {'file': 'parts/plate.py', 'line': 5}
+        rounded = {'file': 'parts/plate.py', 'line': 7}
         for kind in ('faces', 'edges'):
             self.assertEqual(len(source[kind]), len(facts[kind]))
-            self.assertTrue(
-                any(location['line'] == 3 for location in source[kind])
-            )
+            self.assertIn({'madeBy': plate}, source[kind])
             for entity, location in zip(facts[kind], source[kind]):
                 radius = next(
                     (
@@ -140,22 +142,22 @@ class ScriptRunnerTests(unittest.TestCase):
                     ),
                     None,
                 )
-                if radius == 3:
+                if radius == 3 and kind == 'faces':
                     self.assertEqual(
-                        location, {'file': 'parts/plate.py', 'line': 5}
+                        location, {'madeBy': drill, 'changedBy': bored}
                     )
-                if radius == 1:
+                if radius == 3 and kind == 'edges':
+                    self.assertEqual(location, {'madeBy': bored})
+                if radius == 1 and kind == 'faces':
+                    self.assertEqual(location, {'madeBy': rounded})
+                if radius == 1 and kind == 'edges':
                     self.assertEqual(
-                        location,
-                        {
-                            'file': 'parts/plate.py',
-                            'line': 7,
-                            **({'inferred': True} if kind == 'edges' else {}),
-                        },
+                        location, {'madeBy': {**rounded, 'inferred': True}}
                     )
         self.assertEqual(
             sum(
-                location.get('inferred', False) for location in source['edges']
+                location['madeBy'].get('inferred', False)
+                for location in source['edges']
             ),
             4,
         )
@@ -179,8 +181,8 @@ class ScriptRunnerTests(unittest.TestCase):
             source = node['provenance']
             expected = {'file': 'main.py', 'line': line}
             self.assertEqual(source['part'], expected)
-            self.assertEqual(source['faces'], [expected] * 6)
-            self.assertEqual(source['edges'], [expected] * 12)
+            self.assertEqual(source['faces'], [{'madeBy': expected}] * 6)
+            self.assertEqual(source['edges'], [{'madeBy': expected}] * 12)
         self.assertNotIn('provenance', sphere)
         self.assertTrue(payload['instances'][sphere['shape']['ref']]['facts'])
 
@@ -204,7 +206,7 @@ class ScriptRunnerTests(unittest.TestCase):
 
         def lines(node, kind):
             return Counter(
-                source and source['line']
+                source and source['madeBy']['line']
                 for source in node.get('provenance', {}).get(kind, [])
             )
 
@@ -214,7 +216,7 @@ class ScriptRunnerTests(unittest.TestCase):
         self.assertEqual(lines(placed, 'faces'), {5: 6}, 'Locations faces')
         self.assertEqual(lines(placed, 'edges'), {5: 12}, 'Locations edges')
         self.assertEqual(
-            lines(bored, 'faces'), {6: 4, 7: 3}, 'placed cut keeps box sides'
+            lines(bored, 'faces'), {6: 6, 7: 1}, 'placed box and cylinder'
         )
         self.assertEqual(lines(bored, 'edges'), {6: 12, 7: 3})
 
@@ -246,7 +248,11 @@ class ScriptRunnerTests(unittest.TestCase):
             facts = payload['instances'][node['shape']['ref']]['facts']
             sources = node.get('provenance', {}).get('faces', [])
             return Counter(
-                (fact['type'], source and source['line'])
+                (
+                    fact['type'],
+                    source and source['madeBy']['line'],
+                    source and source.get('changedBy', {}).get('line'),
+                )
                 for fact, source in zip(facts['faces'], sources, strict=True)
             )
 
@@ -256,24 +262,43 @@ class ScriptRunnerTests(unittest.TestCase):
         expected = {
             'box + cylinder': (
                 fused,
-                {('PLANE', 2): 4, ('PLANE', 3): 4, ('CYLINDER', 3): 2},
+                {
+                    ('PLANE', 2, None): 4,
+                    ('PLANE', 2, 3): 2,
+                    ('PLANE', 3, None): 2,
+                    ('CYLINDER', 3, None): 2,
+                },
             ),
             'fillet method': (
                 rounded,
-                {('PLANE', 4): 1, ('PLANE', 5): 5, ('CYLINDER', 5): 4},
+                {
+                    ('PLANE', 4, None): 1,
+                    ('PLANE', 4, 5): 5,
+                    ('CYLINDER', 5, None): 4,
+                },
             ),
-            'chamfer function': (chamfered, {('PLANE', 4): 1, ('PLANE', 6): 9}),
-            'extruded sketch': (extruded, {('PLANE', 7): 6}),
+            'chamfer function': (
+                chamfered,
+                {
+                    ('PLANE', 4, None): 1,
+                    ('PLANE', 4, 6): 5,
+                    ('PLANE', 6, None): 4,
+                },
+            ),
+            'extruded sketch': (extruded, {('PLANE', 7, None): 6}),
             'builder': (
                 built,
                 {
-                    ('PLANE', 10): 1,
-                    ('PLANE', 11): 5,
-                    ('CYLINDER', 10): 1,
-                    ('CYLINDER', 11): 4,
+                    ('PLANE', 9, 10): 1,
+                    ('PLANE', 9, 11): 5,
+                    ('CYLINDER', 10, None): 1,
+                    ('CYLINDER', 11, None): 4,
                 },
             ),
-            'sphere with degenerate pole edges': (ball, {('SPHERE', 12): 1}),
+            'sphere with degenerate pole edges': (
+                ball,
+                {('SPHERE', 12, None): 1},
+            ),
         }
         for name, (node, counts) in expected.items():
             with self.subTest(name):
