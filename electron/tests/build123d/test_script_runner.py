@@ -166,15 +166,16 @@ class ScriptRunnerTests(unittest.TestCase):
     def test_runner_keeps_sources_separate_for_identical_meshes(self):
         self.write(
             'main.py',
-            'from build123d import Box, Sphere\n'
+            'from build123d import Box, Solid\n'
+            'from OCP.BRepPrimAPI import BRepPrimAPI_MakeSphere\n'
             'first = Box(1, 2, 3)\n'
             'second = Box(1, 2, 3)\n'
-            'show(first, second, Sphere(4))\n',
+            'show(first, second, Solid(BRepPrimAPI_MakeSphere(4).Shape()))\n',
         )
         payload = json.loads(self.run_entry('runner.py', self.request()).stdout)
         self.assertTrue(payload['ok'], payload.get('error'))
         first, second, sphere = payload['shapes']['parts']
-        for node, line in ((first, 2), (second, 3)):
+        for node, line in ((first, 3), (second, 4)):
             source = node['provenance']
             expected = {'file': 'main.py', 'line': line}
             self.assertEqual(source['part'], expected)
@@ -216,6 +217,68 @@ class ScriptRunnerTests(unittest.TestCase):
             lines(bored, 'faces'), {6: 4, 7: 3}, 'placed cut keeps box sides'
         )
         self.assertEqual(lines(bored, 'edges'), {6: 12, 7: 3})
+
+    @unittest.skipUnless(
+        importlib.util.find_spec('build123d'), 'needs the build123d environment'
+    )
+    def test_runner_traces_each_modelling_style(self):
+        self.write(
+            'main.py',
+            'from build123d import *\n'
+            'base = Box(10, 10, 10)\n'
+            'fused = base + Cylinder(2, 20)\n'
+            'plate = Box(10, 10, 10)\n'
+            'rounded = plate.fillet(1, plate.edges().group_by(Axis.Z)[-1])\n'
+            'chamfered = chamfer(plate.edges().group_by(Axis.Z)[-1], 1)\n'
+            'extruded = extrude(Rectangle(10, 10), 5)\n'
+            'with BuildPart() as built:\n'
+            '    Box(10, 10, 10)\n'
+            '    Hole(2)\n'
+            '    fillet(built.edges().group_by(Axis.Z)[-1]'
+            '.filter_by(GeomType.LINE), 1)\n'
+            'ball = Sphere(4)\n'
+            'show(fused, rounded, chamfered, extruded, built.part, ball)\n',
+        )
+        payload = json.loads(self.run_entry('runner.py', self.request()).stdout)
+        self.assertTrue(payload['ok'], payload.get('error'))
+
+        def faces(node):
+            facts = payload['instances'][node['shape']['ref']]['facts']
+            sources = node.get('provenance', {}).get('faces', [])
+            return Counter(
+                (fact['type'], source and source['line'])
+                for fact, source in zip(facts['faces'], sources, strict=True)
+            )
+
+        fused, rounded, chamfered, extruded, built, ball = payload['shapes'][
+            'parts'
+        ]
+        expected = {
+            'box + cylinder': (
+                fused,
+                {('PLANE', 2): 4, ('PLANE', 3): 4, ('CYLINDER', 3): 2},
+            ),
+            'fillet method': (
+                rounded,
+                {('PLANE', 4): 1, ('PLANE', 5): 5, ('CYLINDER', 5): 4},
+            ),
+            'chamfer function': (chamfered, {('PLANE', 4): 1, ('PLANE', 6): 9}),
+            'extruded sketch': (extruded, {('PLANE', 7): 6}),
+            'builder': (
+                built,
+                {
+                    ('PLANE', 10): 1,
+                    ('PLANE', 11): 5,
+                    ('CYLINDER', 10): 1,
+                    ('CYLINDER', 11): 4,
+                },
+            ),
+            'sphere with degenerate pole edges': (ball, {('SPHERE', 12): 1}),
+        }
+        for name, (node, counts) in expected.items():
+            with self.subTest(name):
+                self.assertEqual(faces(node), counts)
+                self.assertNotIn(None, node['provenance']['edges'])
 
     @unittest.skipUnless(
         importlib.util.find_spec('build123d'), 'needs the build123d environment'

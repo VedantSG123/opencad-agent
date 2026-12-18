@@ -89,8 +89,9 @@ each message.
   since.
 - A Source entry points to the file and line that produced or last modified
   the selection in that build. Read the current script there and check the
-  geometry before editing. An inferred source is a hint from the adjoining
-  fillet face. When a source is absent or the script has changed, use the
+  geometry before editing. An inferred source names the operation that made
+  the selection, but the kernel's history did not report it, so check it
+  more carefully. When a source is absent or the script has changed, use the
   type, dimensions and position to find the feature. For a whole part, use
   its name and any bounds, volume or centre of mass included in the block.
 - Several features can share the same facts: four holes of one size share a

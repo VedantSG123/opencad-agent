@@ -3,17 +3,16 @@ from __future__ import annotations
 import sys
 import traceback
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from functools import wraps
 from pathlib import Path
 from types import FrameType
-from typing import Concatenate, Literal, ParamSpec, TypeVar
+from typing import ParamSpec, TypeVar
 from unittest.mock import patch
 
-import build123d as bd
-from build123d import operations_generic
-from build123d.topology import Shape
+from build123d.topology import Shape, Solid
 from build123d.topology.history import ShapeHistory
+from build123d.topology.three_d import Mixin3D
 from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_ShapeEnum
 from OCP.TopExp import TopExp
 from OCP.TopLoc import TopLoc_Location
@@ -30,13 +29,49 @@ from pipeline_types import (
 )
 
 _P = ParamSpec('_P')
-_Shape = TypeVar('_Shape', bound=Shape)
-_Operation = Literal['primitive', 'cut', 'fillet']
+_R = TypeVar('_R')
+
+_METHODS = (
+    (Shape, '_bool_op'),
+    (Shape, 'clean'),
+    (Mixin3D, 'fillet'),
+    (Mixin3D, 'chamfer'),
+    (Mixin3D, 'hollow'),
+    (Mixin3D, 'offset_3d'),
+    (Solid, 'draft'),
+)
+_SOLID_MAKERS = (
+    'make_box',
+    'make_cylinder',
+    'make_cone',
+    'make_sphere',
+    'make_torus',
+    'make_wedge',
+    'extrude',
+    'extrude_taper',
+    'extrude_until',
+    'extrude_linear_with_rotation',
+    'revolve',
+    'sweep',
+    'sweep_multi',
+    'make_loft',
+    'thicken',
+)
 
 
 def _unplaced(shape: TopoDS_Shape) -> TopoDS_Shape:
     # The shape map compares locations, and placing a shape changes only its location.
     return shape.Located(TopLoc_Location())
+
+
+def _sub_shapes(
+    shape: TopoDS_Shape, kind: TopAbs_ShapeEnum
+) -> list[TopoDS_Shape]:
+    indexed = TopTools_IndexedMapOfShape()
+    TopExp.MapShapes_s(shape, kind, indexed)
+    return [
+        indexed.FindKey(ordinal) for ordinal in range(1, indexed.Extent() + 1)
+    ]
 
 
 class Provenance:
@@ -46,6 +81,7 @@ class Provenance:
         self._shape_index = TopTools_IndexedMapOfShape()
         self._sources: dict[int, SourceLocation] = {}
         self._failed = False
+        self._depth = 0
 
     def _fail(self) -> None:
         self._failed = True
@@ -104,7 +140,7 @@ class Provenance:
         return self._sources.get(self._shape_index.FindIndex(_unplaced(shape)))
 
     def _record_shape_sources(
-        self, shape: Shape, source: SourceLocation, operation: _Operation
+        self, shape: Shape, source: SourceLocation
     ) -> None:
         if shape.is_null:
             return
@@ -112,88 +148,64 @@ class Provenance:
         for body in [shape, *shape.solids()]:
             self._sources.setdefault(self._index(body.wrapped), source)
 
-        faces = shape.faces()
-        edges = shape.edges()
-        if operation == 'primitive':
-            for entity in [*faces, *edges]:
-                self._set_shape_source(entity.wrapped, source)
-            return
-
         history = ShapeHistory.of(shape)
-        if history is None:
-            return
-        trace = history.trace([*history.before, *history.brought])
-        for entity in [*faces, *edges]:
-            handle = entity.wrapped
-            if trace.is_generated(handle) or trace.is_modified(handle):
+        trace = (
+            None
+            if history is None
+            else history.trace([*history.before, *history.brought])
+        )
+        for handle in [
+            *_sub_shapes(shape.wrapped, TopAbs_FACE),
+            *_sub_shapes(shape.wrapped, TopAbs_EDGE),
+        ]:
+            has_source = self._find_shape_source(handle) is not None
+            if trace is None:
+                if not has_source:
+                    self._set_shape_source(handle, source)
+            elif trace.is_generated(handle) or trace.is_modified(handle):
                 self._set_shape_source(handle, source)
+            elif not has_source and not trace.is_untouched(handle):
+                # OCCT's history leaves out some of what an operation makes, such as a fillet's boundary edges.
+                self._set_shape_source(handle, {**source, 'inferred': True})
 
-        if operation != 'fillet':
-            return
-
-        # OCCT can report the generated fillet face without its new boundary edges.
-        for face in faces:
-            if not trace.is_generated(face.wrapped):
-                continue
-            for edge in face.edges():
-                handle = edge.wrapped
-                has_source = self._find_shape_source(handle) is not None
-                if not has_source and not trace.is_untouched(handle):
-                    self._set_shape_source(handle, {**source, 'inferred': True})
-
-    def _record(
-        self, shape: Shape, caller: FrameType, operation: _Operation
-    ) -> None:
-        if self._failed:
+    def _record(self, result: object, caller: FrameType) -> None:
+        if not isinstance(result, Shape):
             return
         try:
             source = self._caller_source(caller)
             if source is not None:
-                self._record_shape_sources(shape, source, operation)
+                self._record_shape_sources(result, source)
         except Exception:
             self._fail()
 
-    def _wrap_constructor(
-        self, original: Callable[Concatenate[_Shape, _P], None]
-    ) -> Callable[Concatenate[_Shape, _P], None]:
+    def _wrap(self, original: Callable[_P, _R]) -> Callable[_P, _R]:
         @wraps(original)
-        def wrapped(
-            shape: _Shape, /, *args: _P.args, **kwargs: _P.kwargs
-        ) -> None:
+        def wrapped(*args: _P.args, **kwargs: _P.kwargs) -> _R:
+            # A call made inside another wrapped call belongs to that call, which records the final result.
+            if self._failed or self._depth:
+                return original(*args, **kwargs)
             caller = sys._getframe(1)
-            original(shape, *args, **kwargs)
-            self._record(shape, caller, 'primitive')
-
-        return wrapped
-
-    def _wrap_operation(
-        self,
-        original: Callable[_P, _Shape],
-        operation: Literal['cut', 'fillet'],
-    ) -> Callable[_P, _Shape]:
-        @wraps(original)
-        def wrapped(*args: _P.args, **kwargs: _P.kwargs) -> _Shape:
-            caller = sys._getframe(1)
-            result = original(*args, **kwargs)
-            self._record(result, caller, operation)
+            self._depth += 1
+            try:
+                result = original(*args, **kwargs)
+            finally:
+                self._depth -= 1
+            self._record(result, caller)
             return result
 
         return wrapped
 
     @contextmanager
     def track(self) -> Iterator[None]:
-        box_init_wrapper = self._wrap_constructor(bd.Box.__init__)
-        cylinder_init_wrapper = self._wrap_constructor(bd.Cylinder.__init__)
-        cut_wrapper = self._wrap_operation(Shape.cut, 'cut')
-        fillet_wrapper = self._wrap_operation(bd.fillet, 'fillet')
-
-        with (
-            patch.object(bd.Box, '__init__', box_init_wrapper),
-            patch.object(bd.Cylinder, '__init__', cylinder_init_wrapper),
-            patch.object(Shape, 'cut', cut_wrapper),
-            patch.object(bd, 'fillet', fillet_wrapper),
-            patch.object(operations_generic, 'fillet', fillet_wrapper),
-        ):
+        with ExitStack() as patches:
+            for owner, name in _METHODS:
+                wrapped = self._wrap(getattr(owner, name))
+                patches.enter_context(patch.object(owner, name, wrapped))
+            for name in _SOLID_MAKERS:
+                maker = self._wrap(vars(Solid)[name].__func__)
+                patches.enter_context(
+                    patch.object(Solid, name, classmethod(maker))
+                )
             yield
 
     def _entity_sources(
@@ -202,17 +214,13 @@ class Provenance:
         kind: TopAbs_ShapeEnum,
         facts: Sequence[EntityFacts],
     ) -> list[SourceLocation | None]:
-        indexed = TopTools_IndexedMapOfShape()
-        TopExp.MapShapes_s(shape, kind, indexed)
-        last_ordinal = indexed.Extent()
-        if any(fact['ordinal'] > last_ordinal for fact in facts):
+        entities = _sub_shapes(shape, kind)
+        if any(fact['ordinal'] > len(entities) for fact in facts):
             return []
-
-        sources: list[SourceLocation | None] = []
-        for fact in facts:
-            entity = indexed.FindKey(fact['ordinal'])
-            sources.append(self._find_shape_source(entity))
-        return sources
+        return [
+            self._find_shape_source(entities[fact['ordinal'] - 1])
+            for fact in facts
+        ]
 
     def _part_sources(
         self, shape: TopoDS_Shape, facts: InstanceFacts | None
