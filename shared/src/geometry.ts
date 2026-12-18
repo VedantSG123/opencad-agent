@@ -56,6 +56,14 @@ const referencedFaceSchema = z.object({
   facts: z.array(referenceFactSchema),
 })
 
+const sourceTextSchema = z
+  .string()
+  .min(1)
+  .max(200)
+  .refine((text) => !/[\r\n]/.test(text), {
+    message: 'Source text must be a single line.',
+  })
+
 export const sourceLocationSchema = z.object({
   file: z
     .string()
@@ -70,6 +78,9 @@ export const sourceLocationSchema = z.object({
       { message: 'Source files must be relative to the project directory.' },
     ),
   line: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  function: sourceTextSchema.optional(),
+  /** The code on that line when the build ran, which may have moved since. */
+  text: sourceTextSchema.optional(),
   inferred: z.literal(true).optional(),
 })
 export type SourceLocation = z.infer<typeof sourceLocationSchema>
@@ -81,7 +92,12 @@ export const entitySourceSchema = z.object({
 export type EntitySource = z.infer<typeof entitySourceSchema>
 
 function locationText(source: SourceLocation): string {
-  return `${source.file}:${source.line}${source.inferred ? ' (inferred)' : ''}`
+  return [
+    `${source.file}:${source.line}`,
+    ...(source.inferred ? ['(inferred)'] : []),
+    ...(source.function ? [`in ${source.function}`] : []),
+    ...(source.text ? [`\`${source.text}\``] : []),
+  ].join(' ')
 }
 
 export function sourceLines({

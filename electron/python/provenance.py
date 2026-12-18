@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import linecache
 import sys
 import traceback
 from collections.abc import Callable, Iterator, Sequence
@@ -28,6 +29,8 @@ from pipeline_types import (
     PartProvenance,
     SourceLocation,
 )
+
+SOURCE_TEXT_LIMIT = 200
 
 _P = ParamSpec('_P')
 _R = TypeVar('_R')
@@ -132,10 +135,18 @@ class Provenance:
                 frame = frame.f_back
                 continue
 
-            file = self._project_file(frame.f_code.co_filename)
+            code = frame.f_code
+            file = self._project_file(code.co_filename)
             if file is None:
                 return None
-            return {'file': file, 'line': frame.f_lineno}
+            location: SourceLocation = {'file': file, 'line': frame.f_lineno}
+            if code.co_qualname != '<module>':
+                location['function'] = code.co_qualname.replace('.<locals>', '')
+            # The runner puts the source it compiled, unsaved edits included, into linecache.
+            text = linecache.getline(code.co_filename, frame.f_lineno).strip()
+            if text:
+                location['text'] = text[:SOURCE_TEXT_LIMIT]
+            return location
         return None
 
     def _index(self, shape: TopoDS_Shape) -> int:

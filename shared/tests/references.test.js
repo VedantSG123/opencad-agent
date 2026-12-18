@@ -161,8 +161,18 @@ describe('prompt for the model', () => {
       { ...rim, madeBy: { ...madeBy, inferred: true } },
       {
         ...top,
-        madeBy: { ...madeBy, line: 3 },
-        changedBy: { ...madeBy, line: 5 },
+        madeBy: {
+          ...madeBy,
+          line: 3,
+          function: 'make_bracket',
+          text: 'plate = Box(40, 30, 8)',
+        },
+        changedBy: {
+          ...madeBy,
+          line: 5,
+          function: 'make_bracket',
+          text: 'bored = plate - drill',
+        },
       },
       { kind: 'part', part: 'boss', madeBy },
     ]
@@ -175,8 +185,8 @@ describe('prompt for the model', () => {
     )
     expect(prompt.match(/^- (Made|Last changed) by: .*$/gm)).toEqual([
       '- Made by: parts/bracket.py:7 (inferred)',
-      '- Made by: parts/bracket.py:3',
-      '- Last changed by: parts/bracket.py:5',
+      '- Made by: parts/bracket.py:3 in make_bracket `plate = Box(40, 30, 8)`',
+      '- Last changed by: parts/bracket.py:5 in make_bracket `bored = plate - drill`',
       '- Made by: parts/bracket.py:7',
     ])
   })
@@ -188,6 +198,9 @@ describe('prompt for the model', () => {
       { file: 'C:/external.py', line: 1 },
       { file: '/external.py', line: 1 },
       { file: 'main.py', line: 0 },
+      { file: 'main.py', line: 1, text: 'plate = (\n  Box(1, 2, 3))' },
+      { file: 'main.py', line: 1, text: 'x'.repeat(201) },
+      { file: 'main.py', line: 1, function: '' },
     ]) {
       for (const ref of [
         { ...rim, madeBy: source },

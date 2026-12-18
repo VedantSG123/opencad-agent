@@ -124,12 +124,21 @@ class ScriptRunnerTests(unittest.TestCase):
         self.assertTrue(payload['ok'], payload.get('error'))
         node = payload['shapes']['parts'][0]
         source = node['provenance']
-        self.assertEqual(source['part'], {'file': 'parts/plate.py', 'line': 7})
         facts = payload['instances'][node['shape']['ref']]['facts']
-        plate = {'file': 'parts/plate.py', 'line': 3}
-        drill = {'file': 'parts/plate.py', 'line': 4}
-        bored = {'file': 'parts/plate.py', 'line': 5}
-        rounded = {'file': 'parts/plate.py', 'line': 7}
+
+        def unsaved(line, text):
+            return {
+                'file': 'parts/plate.py',
+                'line': line,
+                'function': 'make_plate',
+                'text': text,
+            }
+
+        plate = unsaved(3, 'plate = Box(40, 30, 8)')
+        drill = unsaved(4, 'drill = Cylinder(3, 20)')
+        bored = unsaved(5, 'bored = plate - drill')
+        rounded = unsaved(7, 'return fillet(corner, 1)')
+        self.assertEqual(source['part'], rounded)
         for kind in ('faces', 'edges'):
             self.assertEqual(len(source[kind]), len(facts[kind]))
             self.assertIn({'madeBy': plate}, source[kind])
@@ -177,14 +186,46 @@ class ScriptRunnerTests(unittest.TestCase):
         payload = json.loads(self.run_entry('runner.py', self.request()).stdout)
         self.assertTrue(payload['ok'], payload.get('error'))
         first, second, sphere = payload['shapes']['parts']
-        for node, line in ((first, 3), (second, 4)):
+        for node, line, name in ((first, 3, 'first'), (second, 4, 'second')):
             source = node['provenance']
-            expected = {'file': 'main.py', 'line': line}
+            expected = {
+                'file': 'main.py',
+                'line': line,
+                'text': f'{name} = Box(1, 2, 3)',
+            }
             self.assertEqual(source['part'], expected)
             self.assertEqual(source['faces'], [{'madeBy': expected}] * 6)
             self.assertEqual(source['edges'], [{'madeBy': expected}] * 12)
         self.assertNotIn('provenance', sphere)
         self.assertTrue(payload['instances'][sphere['shape']['ref']]['facts'])
+
+    @unittest.skipUnless(
+        importlib.util.find_spec('build123d'), 'needs the build123d environment'
+    )
+    def test_source_locations_name_the_function_and_a_bounded_line(self):
+        statement = 'return Box(1, 2, 3)  # ' + 'x' * 300
+        self.write(
+            'main.py',
+            'from build123d import Box\n'
+            'class Bracket:\n'
+            '    def body(self):\n'
+            '        def plate():\n'
+            f'            {statement}\n'
+            '        return plate()\n'
+            'show(Bracket().body())\n',
+        )
+        payload = json.loads(self.run_entry('runner.py', self.request()).stdout)
+        self.assertTrue(payload['ok'], payload.get('error'))
+        [node] = payload['shapes']['parts']
+        self.assertEqual(
+            node['provenance']['faces'][0]['madeBy'],
+            {
+                'file': 'main.py',
+                'line': 5,
+                'function': 'Bracket.body.plate',
+                'text': statement[:200],
+            },
+        )
 
     @unittest.skipUnless(
         importlib.util.find_spec('build123d'), 'needs the build123d environment'

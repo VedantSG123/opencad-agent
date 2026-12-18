@@ -64,6 +64,8 @@ class InstanceFacts(TypedDict):
 class SourceLocation(TypedDict):
     file: str
     line: int
+    function: NotRequired[str]
+    text: NotRequired[str]
     inferred: NotRequired[Literal[True]]
 
 
