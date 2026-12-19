@@ -155,6 +155,64 @@ describe('prompt for the model', () => {
     ).toBe('move [part 1]\n\n<reference id="1">\nPart "boss"\n</reference>')
   })
 
+  test('the agent receives the call that made each selection and the call that last changed it', () => {
+    const madeBy = { file: 'parts/bracket.py', line: 7 }
+    const refs = [
+      { ...rim, madeBy: { ...madeBy, inferred: true } },
+      {
+        ...top,
+        madeBy: {
+          ...madeBy,
+          line: 3,
+          function: 'make_bracket',
+          text: 'plate = Box(40, 30, 8)',
+        },
+        changedBy: {
+          ...madeBy,
+          line: 5,
+          function: 'make_bracket',
+          text: 'bored = plate - drill',
+        },
+      },
+      { kind: 'part', part: 'boss', madeBy },
+    ]
+    const references = refs.map((ref, index) =>
+      messageReferenceSchema.parse({ id: index + 1, ref }),
+    )
+    const prompt = promptForModel(
+      refs.map((ref, index) => referenceLink(ref.kind, index + 1)).join(' '),
+      references,
+    )
+    expect(prompt.match(/^- (Made|Last changed) by: .*$/gm)).toEqual([
+      '- Made by: parts/bracket.py:7 (inferred)',
+      '- Made by: parts/bracket.py:3 in make_bracket `plate = Box(40, 30, 8)`',
+      '- Last changed by: parts/bracket.py:5 in make_bracket `bored = plate - drill`',
+      '- Made by: parts/bracket.py:7',
+    ])
+  })
+
+  test('source locations require a project-relative path and a positive line', () => {
+    const valid = { file: 'main.py', line: 1 }
+    for (const source of [
+      { file: '../external.py', line: 1 },
+      { file: 'C:/external.py', line: 1 },
+      { file: '/external.py', line: 1 },
+      { file: 'main.py', line: 0 },
+      { file: 'main.py', line: 1, text: 'plate = (\n  Box(1, 2, 3))' },
+      { file: 'main.py', line: 1, text: 'x'.repeat(201) },
+      { file: 'main.py', line: 1, function: '' },
+    ]) {
+      for (const ref of [
+        { ...rim, madeBy: source },
+        { ...rim, madeBy: valid, changedBy: source },
+      ]) {
+        expect(messageReferenceSchema.safeParse({ id: 1, ref }).success).toBe(
+          false,
+        )
+      }
+    }
+  })
+
   test('part measurements survive validation and appear in the prompt', () => {
     const reference = {
       id: 1,

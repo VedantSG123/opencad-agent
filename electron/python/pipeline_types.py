@@ -59,3 +59,22 @@ class EntityFacts(TypedDict):
 class InstanceFacts(TypedDict):
     faces: list[EntityFacts]
     edges: list[EntityFacts]
+
+
+class SourceLocation(TypedDict):
+    file: str
+    line: int
+    function: NotRequired[str]
+    text: NotRequired[str]
+    inferred: NotRequired[Literal[True]]
+
+
+class EntitySource(TypedDict):
+    madeBy: SourceLocation
+    changedBy: NotRequired[SourceLocation]
+
+
+class PartProvenance(TypedDict, total=False):
+    part: SourceLocation
+    faces: list[EntitySource | None]
+    edges: list[EntitySource | None]

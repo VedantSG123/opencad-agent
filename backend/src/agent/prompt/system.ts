@@ -87,11 +87,20 @@ each message.
 - The values were measured on the model that was on screen when the user
   picked it, in world coordinates and millimetres. It may have been rebuilt
   since.
-- A block does not name the code that made it. Find that feature by matching
-  the type and dimensions - radius, centre, axis or normal, and the faces an
-  edge lies between - against the operations and parameters in the script.
-  For a whole part, use its name and any bounds, volume or centre of mass
-  included in the block.
+- "Made by" gives the file and line of the call that created the selection,
+  such as the Box or Cylinder whose size sets it. "Last changed by", when
+  present, gives the call that last cut, filleted or otherwise changed it in
+  that build. A size is usually set where the feature was made, and a
+  rounding or trim where it was changed.
+- A location can also name the enclosing function and quote the code that
+  was on that line when the build ran. The script may have changed since, so
+  read it and find that code, searching for the quoted text if it has moved.
+  If the code is gone or the location is missing, use the type, dimensions
+  and position to find the feature. Check the geometry before editing. The
+  kernel's history did not report an inferred location, so check it more
+  carefully.
+- For a whole part, "Made by" is the call that produced it. Use its name and
+  any bounds, volume or centre of mass in the block.
 - Several features can share the same facts: four holes of one size share a
   radius. Tell them apart by position, and if more than one still fits, say
   which one you changed.`

@@ -4,6 +4,7 @@ import { decodeModel } from '../../src/kernels/build123d/decode'
 import { worldFacts } from '../../src/kernels/build123d/facts'
 import {
   build123dReadout,
+  build123dSelectedReferences,
   build123dViewState,
   updateBuild123dViewState,
 } from '../../src/kernels/build123d/interaction'
@@ -69,6 +70,70 @@ describe('build123d geometry decoding', () => {
       [0, 0, 0, 1],
     ])
     expect(decoded.parts[0].visible).toEqual({ faces: true, edges: true })
+  })
+
+  test('chat references keep the picked occurrence and source from that build', () => {
+    const result = model()
+    result.instances[0].facts = {
+      faces: [{ ordinal: 1, type: 'PLANE', facts: [] }],
+      edges: [{ ordinal: 1, type: 'LINE', facts: [] }],
+    }
+    const [first] = result.shapes.parts
+    first.provenance = {
+      faces: [
+        {
+          madeBy: { file: 'parts/plate.py', line: 3 },
+          changedBy: { file: 'parts/plate.py', line: 5 },
+        },
+      ],
+    }
+    const second = {
+      ...first,
+      id: 'second',
+      name: 'second plate',
+      provenance: {
+        part: { file: 'main.py', line: 7 },
+        faces: [null],
+        edges: [{ madeBy: { file: 'main.py', line: 7, inferred: true } }],
+      },
+    }
+    result.shapes.parts.push(second)
+    const picks = [
+      { kind: 'edge', partId: 'second', index: 0 },
+      { kind: 'face', partId: 'part', index: 0 },
+      { kind: 'part', partId: 'second' },
+      { kind: 'face', partId: 'second', index: 0 },
+    ]
+    const references = build123dSelectedReferences(decodeModel(result), picks)
+    first.provenance = {
+      faces: [{ madeBy: { file: 'parts/plate.py', line: 30 } }],
+    }
+    const rebuilt = build123dSelectedReferences(decodeModel(result), picks)
+    expect(rebuilt[1].madeBy.line).toBe(30)
+    expect(rebuilt[1].changedBy).toBeUndefined()
+    expect(
+      references.map(({ kind, part, madeBy, changedBy }) => [
+        kind,
+        part,
+        madeBy,
+        changedBy,
+      ]),
+    ).toEqual([
+      [
+        'edge',
+        'second plate',
+        { file: 'main.py', line: 7, inferred: true },
+        undefined,
+      ],
+      [
+        'face',
+        'triangle',
+        { file: 'parts/plate.py', line: 3 },
+        { file: 'parts/plate.py', line: 5 },
+      ],
+      ['part', 'second plate', { file: 'main.py', line: 7 }, undefined],
+      ['face', 'second plate', undefined, undefined],
+    ])
   })
 
   test('a part pick uses the world measurements for its placed copy', () => {

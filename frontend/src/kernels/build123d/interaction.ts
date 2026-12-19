@@ -121,7 +121,7 @@ function describePick(
     return {
       kind: 'part',
       subject: part.name,
-      reference: partReference(part.name, part.summary),
+      reference: partReference(part.name, part.summary, part.provenance?.part),
     }
   }
   const { kind, index } = pick

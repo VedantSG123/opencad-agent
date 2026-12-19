@@ -56,6 +56,60 @@ const referencedFaceSchema = z.object({
   facts: z.array(referenceFactSchema),
 })
 
+const sourceTextSchema = z
+  .string()
+  .min(1)
+  .max(200)
+  .refine((text) => !/[\r\n]/.test(text), {
+    message: 'Source text must be a single line.',
+  })
+
+export const sourceLocationSchema = z.object({
+  file: z
+    .string()
+    .refine(
+      (file) =>
+        ![':', '\\', '\r', '\n', '\0'].some((character) =>
+          file.includes(character),
+        ) &&
+        file
+          .split('/')
+          .every((segment) => segment && segment !== '.' && segment !== '..'),
+      { message: 'Source files must be relative to the project directory.' },
+    ),
+  line: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  function: sourceTextSchema.optional(),
+  /** The code on that line when the build ran, which may have moved since. */
+  text: sourceTextSchema.optional(),
+  inferred: z.literal(true).optional(),
+})
+export type SourceLocation = z.infer<typeof sourceLocationSchema>
+
+export const entitySourceSchema = z.object({
+  madeBy: sourceLocationSchema,
+  changedBy: sourceLocationSchema.optional(),
+})
+export type EntitySource = z.infer<typeof entitySourceSchema>
+
+function locationText(source: SourceLocation): string {
+  return [
+    `${source.file}:${source.line}`,
+    ...(source.inferred ? ['(inferred)'] : []),
+    ...(source.function ? [`in ${source.function}`] : []),
+    ...(source.text ? [`\`${source.text}\``] : []),
+  ].join(' ')
+}
+
+export function sourceLines({
+  madeBy,
+  changedBy,
+}: Partial<EntitySource>): string[] {
+  return [
+    ...(madeBy ? [`- Made by: ${locationText(madeBy)}`] : []),
+    ...(changedBy ? [`- Last changed by: ${locationText(changedBy)}`] : []),
+  ]
+}
+
 /**
  * A face or edge the user pointed at, frozen when they pointed at it.
  *
@@ -72,6 +126,8 @@ export const geometryRefSchema = z.object({
   type: z.string(),
   facts: z.array(referenceFactSchema),
   adjacentFaces: z.array(referencedFaceSchema).optional(),
+  madeBy: sourceLocationSchema.optional(),
+  changedBy: sourceLocationSchema.optional(),
 })
 export type GeometryRef = z.infer<typeof geometryRefSchema>
 
@@ -130,6 +186,7 @@ export function factValue(fact: EntityFact | ReferenceFact): string {
 export function geometryRefText(ref: GeometryRef): string {
   const lines = [
     `${factLabel(ref.kind)} of part "${ref.part}": ${geometryTypeLabel(ref.type)} (world coordinates)`,
+    ...sourceLines(ref),
     ...ref.facts.map((fact) => `- ${factLabel(fact.name)}: ${factValue(fact)}`),
   ]
   if (ref.adjacentFaces?.length) {
