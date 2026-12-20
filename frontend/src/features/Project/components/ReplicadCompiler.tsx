@@ -69,12 +69,12 @@ export function ReplicadCompiler() {
     if (!workerReady || mainFileContent === undefined) return
 
     const timer = setTimeout(() => {
-      setCode(mainFileContent)
+      setCode(mainFileContent, project?.file ?? null)
       build()
     }, 500)
 
     return () => clearTimeout(timer)
-  }, [mainFileContent, workerReady, setCode, build])
+  }, [mainFileContent, workerReady, setCode, build, project?.file])
 
   return null
 }

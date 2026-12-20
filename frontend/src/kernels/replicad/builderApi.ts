@@ -31,8 +31,9 @@ class BuilderApi {
     code: string,
     params?: Record<string, unknown>,
     options?: BuildOptions,
+    file?: string,
   ) {
-    return await this.workerApi.buildFromCode(code, params, options)
+    return await this.workerApi.buildFromCode(code, params, options, file)
   }
 
   /**
