@@ -56,10 +56,12 @@ const referencedFaceSchema = z.object({
   facts: z.array(referenceFactSchema),
 })
 
+export const SOURCE_TEXT_LIMIT = 200
+
 const sourceTextSchema = z
   .string()
   .min(1)
-  .max(200)
+  .max(SOURCE_TEXT_LIMIT)
   .refine((text) => !/[\r\n]/.test(text), {
     message: 'Source text must be a single line.',
   })

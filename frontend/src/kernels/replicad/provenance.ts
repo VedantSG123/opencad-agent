@@ -4,9 +4,9 @@ import type {
   TopTools_ListOfShape,
 } from 'replicad-opencascadejs/src/replicad_with_exceptions.js'
 import type { EntitySource, SourceLocation } from 'shared/geometry'
-import { sourceLocationSchema } from 'shared/geometry'
+import { SOURCE_TEXT_LIMIT, sourceLocationSchema } from 'shared/geometry'
 
-import { sandboxLocation } from '@/workers/replicad/vm'
+import { sandboxFunction, sandboxLocation } from '@/workers/replicad/vm'
 
 const HASH_CODE_MAX = 2147483647
 
@@ -125,7 +125,7 @@ export function traceReplicadRun(
   { file, code }: { file: string; code: string },
 ): ReplicadTrace {
   const sources = new ShapeMap<EntitySource>()
-  const lineCount = code.split('\n').length
+  const lines = code.split('\n')
   const fileIsValid = sourceLocationSchema.shape.file.safeParse(file).success
   const kinds = [
     oc.TopAbs_ShapeEnum.TopAbs_FACE as ShapeKind,
@@ -166,9 +166,17 @@ export function traceReplicadRun(
   }
 
   function callSite(): SourceLocation | null {
-    const location = sandboxLocation(new Error().stack)
-    if (!location || location.line > lineCount) return null
-    return { file, line: location.line }
+    const stack = new Error().stack
+    const location = sandboxLocation(stack)
+    if (!location || location.line > lines.length) return null
+    const name = sandboxFunction(stack)
+    const text = lines[location.line - 1].trim().slice(0, SOURCE_TEXT_LIMIT)
+    return {
+      file,
+      line: location.line,
+      ...(name && { function: name }),
+      ...(text && { text }),
+    }
   }
 
   function record(

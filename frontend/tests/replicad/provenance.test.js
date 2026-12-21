@@ -148,9 +148,15 @@ test('a selection reference carries the sources of the build that was picked', (
     { buildId: 'b', shapes: retained, sources: trace.sourceOf },
     request,
   )
-  expect(face.madeBy).toEqual({ file: 'models/plate.js', line: 3 })
+  const line3 = {
+    file: 'models/plate.js',
+    line: 3,
+    function: 'main',
+    text: 'const bored = plate.cut(makeCylinder(3, 20, [0, 0, -5]))',
+  }
+  expect(face.madeBy).toEqual(line3)
   expect(face.changedBy).toBeUndefined()
-  expect(part.madeBy).toEqual({ file: 'models/plate.js', line: 3 })
+  expect(part.madeBy).toEqual(line3)
 })
 
 test('a builder deeper in replicad than the stack limit still finds its line', () => {
@@ -307,4 +313,49 @@ test('mirroring and scaling a shape change no sources', () => {
     'PLANE 2 3',
   ])
   expect(edgeSources(shape, trace)).toEqual({ '2 -': 12, '3 -': 3 })
+})
+
+test('each source names its function and quotes its line, trimmed and cut to the limit', () => {
+  const longComment = `// ${'x'.repeat(250)}`
+  const { shape, trace } = build(
+    [
+      'const base = cad.makeBaseBox(40, 30, 8)',
+      'function boss({ makeCylinder }) {',
+      `  const peg = makeCylinder(3, 5, [0, 0, 8])   ${longComment}`,
+      '  return peg',
+      '}',
+      'function main(cad) {',
+      '  const joined = base.fuse(boss(cad))',
+      '  return joined',
+      '}',
+    ].join('\n'),
+  )
+  const faces = shape.faces
+  try {
+    const sources = faces.map((face) => trace.sourceOf(face.wrapped))
+    const wall =
+      sources[faces.findIndex((face) => face.geomType === 'CYLINDRE')]
+    expect(wall.madeBy.function).toBe('boss')
+    expect(wall.madeBy.text).toBe(
+      `const peg = makeCylinder(3, 5, [0, 0, 8])   ${longComment}`.slice(
+        0,
+        200,
+      ),
+    )
+    expect(sources.find((source) => source.changedBy)).toEqual({
+      madeBy: {
+        file: 'models/plate.js',
+        line: 1,
+        text: 'const base = cad.makeBaseBox(40, 30, 8)',
+      },
+      changedBy: {
+        file: 'models/plate.js',
+        line: 7,
+        function: 'main',
+        text: 'const joined = base.fuse(boss(cad))',
+      },
+    })
+  } finally {
+    faces.forEach((face) => face.delete())
+  }
 })
