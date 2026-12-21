@@ -27,6 +27,18 @@ const RESULT_ACCESSORS = [
   'Solid',
 ] as const
 
+/**
+ * Builders replicad hands its inputs to after constructing them. Fillet and
+ * chamfer are left out: they take the solid when constructed, and replicad
+ * deletes the edges it adds before reading the result. So is `MakeWire`, which
+ * copies the edges it is given without recording any history. A loft needs
+ * no entry: everything it makes is made by its own line.
+ */
+const INPUT_METHODS: Partial<Record<string, readonly string[]>> = {
+  BRepOffsetAPI_MakePipeShell: ['Add_1'],
+  BRepOffsetAPI_MakeThickSolid: ['MakeThickSolidByJoin'],
+}
+
 // The bindings type each enum member as `{}` and the explorer's argument as the whole enum.
 type ShapeKind = ConstructorParameters<
   OpenCascadeInstance['TopExp_Explorer_2']
@@ -46,12 +58,17 @@ type Builder = {
   Shape(): TopoDS_Shape
   Modified(shape: TopoDS_Shape): TopTools_ListOfShape
   Generated(shape: TopoDS_Shape): TopTools_ListOfShape
+  /** The faces a sweep starts and ends on. */
+  FirstShape?(): TopoDS_Shape
+  LastShape?(): TopoDS_Shape
 }
 
 type BuilderClass = {
   new (...args: unknown[]): Builder
   prototype: Builder
 }
+
+type Method = (...args: unknown[]) => unknown
 
 class ShapeMap<T> {
   readonly #buckets = new Map<number, { shape: TopoDS_Shape; value: T }[]>()
@@ -114,6 +131,7 @@ export function traceReplicadRun(
     oc.TopAbs_ShapeEnum.TopAbs_FACE as ShapeKind,
     oc.TopAbs_ShapeEnum.TopAbs_EDGE as ShapeKind,
   ]
+  const vertexKind = oc.TopAbs_ShapeEnum.TopAbs_VERTEX as ShapeKind
   const anything = oc.TopAbs_ShapeEnum.TopAbs_SHAPE as ShapeKind
   let failed = false
 
@@ -164,6 +182,13 @@ export function traceReplicadRun(
     const origins = new ShapeMap<EntitySource | null>()
     const generated = new ShapeMap<true>()
     const untouched = new ShapeMap<true>()
+    const caps = new ShapeMap<true>()
+    const markGenerated = (entity: TopoDS_Shape) => {
+      for (const output of listed(builder.Generated(entity))) {
+        scratch.push(output)
+        generated.set(output, true)
+      }
+    }
     try {
       for (const input of inputs) {
         for (const kind of kinds) {
@@ -175,10 +200,23 @@ export function traceReplicadRun(
               scratch.push(output)
               if (!origins.get(output)) origins.set(output, known)
             }
-            for (const output of listed(builder.Generated(entity))) {
-              scratch.push(output)
-              generated.set(output, true)
-            }
+            markGenerated(entity)
+          }
+        }
+        for (const vertex of subShapes(input, vertexKind)) {
+          scratch.push(vertex)
+          markGenerated(vertex)
+        }
+      }
+
+      for (const cap of [builder.FirstShape?.(), builder.LastShape?.()]) {
+        if (!cap) continue
+        scratch.push(cap)
+        if (cap.IsNull()) continue
+        for (const kind of kinds) {
+          for (const entity of subShapes(cap, kind)) {
+            scratch.push(entity)
+            caps.set(entity, true)
           }
         }
       }
@@ -207,22 +245,38 @@ export function traceReplicadRun(
       if (generated.get(entity)) return { madeBy: site }
       if (untouched.get(entity)) return null
       if (sources.get(entity)) return null
+      if (caps.get(entity)) return { madeBy: site }
       return inputs.length > 0
         ? { madeBy: { ...site, inferred: true } }
         : { madeBy: site }
     }
   }
 
+  function shapesIn(args: unknown[]): TopoDS_Shape[] {
+    return args.filter(
+      (arg): arg is TopoDS_Shape => arg instanceof oc.TopoDS_Shape,
+    )
+  }
+
   function track(name: string, Original: BuilderClass): BuilderClass {
     const isTransform = /^BRepBuilderAPI_G?Transform/.test(name)
+    const inputMethods = INPUT_METHODS[name] ?? []
     const Tracked = function (...args: unknown[]) {
       const builder = new Original(...args)
       const site = failed ? null : callSite()
       if (!site) return builder
-      const inputs = args.filter(
-        (arg): arg is TopoDS_Shape => arg instanceof oc.TopoDS_Shape,
-      )
+      const inputs = shapesIn(args)
       let recorded = false
+      for (const method of inputMethods) {
+        const call = (builder as unknown as Record<string, Method>)[method]
+        Object.defineProperty(builder, method, {
+          configurable: true,
+          value(...methodArgs: unknown[]) {
+            if (!recorded) inputs.push(...shapesIn(methodArgs))
+            return call.apply(builder, methodArgs)
+          },
+        })
+      }
       for (const accessor of RESULT_ACCESSORS) {
         const read = (Original.prototype as Record<string, unknown>)[accessor]
         if (typeof read !== 'function') continue

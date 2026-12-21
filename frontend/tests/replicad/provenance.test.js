@@ -37,18 +37,39 @@ function build(code) {
   return { shape, trace }
 }
 
+/** `made changed`, with `?` after a line the history did not confirm. */
+function sourceText(source) {
+  const line = (location) =>
+    location ? `${location.line}${location.inferred ? '?' : ''}` : '-'
+  return `${line(source?.madeBy)} ${line(source?.changedBy)}`
+}
+
 function faceSources(shape, trace) {
   const faces = shape.faces
   try {
     return faces
       .map((face) => {
-        const source = trace.sourceOf(face.wrapped)
         const type = face.geomType === 'CYLINDRE' ? 'CYLINDER' : face.geomType
-        return `${type} ${source?.madeBy.line ?? '-'} ${source?.changedBy?.line ?? '-'}`
+        return `${type} ${sourceText(trace.sourceOf(face.wrapped))}`
       })
       .sort()
   } finally {
     faces.forEach((face) => face.delete())
+  }
+}
+
+/** How many edges have each source. */
+function edgeSources(shape, trace) {
+  const edges = shape.edges
+  try {
+    const counts = {}
+    for (const edge of edges) {
+      const text = sourceText(trace.sourceOf(edge.wrapped))
+      counts[text] = (counts[text] ?? 0) + 1
+    }
+    return counts
+  } finally {
+    edges.forEach((edge) => edge.delete())
   }
 }
 
@@ -148,7 +169,7 @@ test('a builder deeper in replicad than the stack limit still finds its line', (
     expect(Error.stackTraceLimit).toBe(2)
     const sources = faceSources(shape, trace)
     expect(sources).toHaveLength(10)
-    expect(sources.every((entry) => / 2 -$/.test(entry))).toBe(true)
+    expect(sources.every((entry) => entry.endsWith(' 2 -'))).toBe(true)
   } finally {
     Error.stackTraceLimit = limit
   }
@@ -170,4 +191,120 @@ test('shapes made after the run are not traced and the builders are restored', (
     faces.forEach((face) => face.delete())
     later.delete()
   }
+})
+
+test('an extrusion makes its side and end faces, and its outline keeps the line that drew it', () => {
+  const { shape, trace } = build(
+    [
+      'function main({ drawRoundedRectangle }) {',
+      '  const outline = drawRoundedRectangle(30, 20, 4).sketchOnPlane()',
+      '  const block = outline.extrude(5)',
+      '  return block',
+      '}',
+    ].join('\n'),
+  )
+  expect(faceSources(shape, trace)).toEqual([
+    ...Array(4).fill('CYLINDER 3 -'),
+    ...Array(6).fill('PLANE 3 -'),
+  ])
+  expect(edgeSources(shape, trace)).toEqual({ '2 -': 8, '3 -': 16 })
+})
+
+test('a revolve makes its faces, though OCCT reports only the curved ones', () => {
+  const { shape, trace } = build(
+    [
+      'function main({ drawRectangle }) {',
+      "  const profile = drawRectangle(10, 20).translate(20, 0).sketchOnPlane('XZ')",
+      '  const ring = profile.revolve()',
+      '  return ring',
+      '}',
+    ].join('\n'),
+  )
+  expect(faceSources(shape, trace)).toEqual([
+    'CYLINDER 3 -',
+    'CYLINDER 3 -',
+    'PLANE 3? -',
+    'PLANE 3? -',
+  ])
+  expect(edgeSources(shape, trace)).toEqual({ '2 -': 2, '3 -': 4 })
+})
+
+test('a sweep makes its faces from the profile it is given after construction', () => {
+  const { shape, trace } = build(
+    [
+      'function main({ draw, drawCircle }) {',
+      "  const path = draw().hLine(20).sagittaArc(10, 10, 3).done().sketchOnPlane('XZ')",
+      '  const pipe = path.sweepSketch((plane, origin) => drawCircle(2).sketchOnPlane(plane, origin))',
+      '  return pipe',
+      '}',
+    ].join('\n'),
+  )
+  expect(faceSources(shape, trace)).toEqual([
+    'BSPLINE_SURFACE 3 -',
+    'BSPLINE_SURFACE 3 -',
+    'CYLINDER 3 -',
+    'CYLINDER 3 -',
+    'PLANE 3 -',
+    'PLANE 3 -',
+  ])
+  expect(edgeSources(shape, trace)).toEqual({ '3 -': 12 })
+})
+
+test('a shell changes the face it opens and makes the inner faces', () => {
+  const { shape, trace } = build(
+    [
+      'function main({ makeBaseBox }) {',
+      '  const box = makeBaseBox(30, 20, 10)',
+      "  const tray = box.shell(1, (f) => f.inPlane('XY', 10))",
+      '  return tray',
+      '}',
+    ].join('\n'),
+  )
+  expect(faceSources(shape, trace)).toEqual([
+    ...Array(5).fill('PLANE 2 -'),
+    'PLANE 2 3',
+    ...Array(5).fill('PLANE 3 -'),
+  ])
+})
+
+test('a chamfer changes the faces it cuts and makes its own, with new edges inferred', () => {
+  const { shape, trace } = build(
+    [
+      'function main({ makeBaseBox }) {',
+      '  const box = makeBaseBox(30, 20, 10)',
+      "  const bevelled = box.chamfer(2, (e) => e.inDirection('Z'))",
+      '  return bevelled',
+      '}',
+    ].join('\n'),
+  )
+  expect(faceSources(shape, trace)).toEqual([
+    ...Array(6).fill('PLANE 2 3'),
+    ...Array(4).fill('PLANE 3 -'),
+  ])
+  expect(edgeSources(shape, trace)).toEqual({ '2 3': 8, '3? -': 16 })
+})
+
+test('mirroring and scaling a shape change no sources', () => {
+  const { shape, trace } = build(
+    [
+      'function main({ makeBaseBox, makeCylinder }) {',
+      '  const box = makeBaseBox(30, 20, 10)',
+      '  const bored = box.cut(makeCylinder(3, 30, [0, 0, -5]))',
+      "  const flipped = bored.mirror('YZ', [50, 0, 0])",
+      '  const doubled = flipped.scale(2)',
+      '  const turned = doubled.rotate(45, [0, 0, 0], [0, 0, 1])',
+      '  return turned',
+      '}',
+    ].join('\n'),
+  )
+  expect(faceSources(shape, trace)).toEqual([
+    'CYLINDER 3 -',
+    'PLANE 2 -',
+    'PLANE 2 -',
+    'PLANE 2 -',
+    'PLANE 2 -',
+    'PLANE 2 3',
+    'PLANE 2 3',
+  ])
+  expect(edgeSources(shape, trace)).toEqual({ '2 -': 12, '3 -': 3 })
 })
