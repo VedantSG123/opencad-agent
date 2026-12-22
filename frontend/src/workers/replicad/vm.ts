@@ -14,6 +14,15 @@ const FIRST_CODE_LINE = 4
 
 const SANDBOX_FRAME = new RegExp(`${SANDBOX_SOURCE_URL}:(\\d+):(\\d+)`)
 
+/**
+ * V8 writes a frame as `at name (url:line:column)` and prefixes a method on an
+ * object literal with `Object.`. In code made by `new Function` it names the
+ * body and every anonymous function `eval`; JavaScriptCore names the body
+ * `anonymous`.
+ */
+const FRAME_FUNCTION = /^\s*at (?:async )?(?:new )?(?:Object\.)?([^\s(]+) \(/
+const UNNAMED_FUNCTIONS = new Set(['eval', 'anonymous'])
+
 export type SourceLocation = { line: number; column: number }
 
 export function runFunctionWithContext<
@@ -45,6 +54,15 @@ export function sandboxLocation(
 
   const line = Number(match[1]) - FIRST_CODE_LINE + 1
   return line >= 1 ? { line, column: Number(match[2]) } : null
+}
+
+/** The function the innermost sandbox frame of `stack` is in, when it has a name. */
+export function sandboxFunction(stack: string | undefined): string | undefined {
+  const frame = stack?.split('\n').find((line) => SANDBOX_FRAME.test(line))
+  const name = frame?.match(FRAME_FUNCTION)?.[1]
+  if (!name || UNNAMED_FUNCTIONS.has(name) || name.includes('<'))
+    return undefined
+  return name
 }
 
 /**

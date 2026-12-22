@@ -5,6 +5,8 @@ import type { BuildOptions, GeometrySummary } from 'shared'
 
 import { summarizeGeometry } from '@/kernels/replicad/geometrySummary'
 import { initOCC } from '@/kernels/replicad/init-occ'
+import type { ReplicadTrace } from '@/kernels/replicad/provenance'
+import { traceReplicadRun } from '@/kernels/replicad/provenance'
 import type { ReplicadSelectionRequest } from '@/kernels/replicad/selection'
 import type { ReplicadBuildSnapshot } from '@/kernels/replicad/selectionFacts'
 import { inspectReplicadSelection } from '@/kernels/replicad/selectionFacts'
@@ -21,6 +23,7 @@ import {
 let loaded = false
 let OC: OpenCascadeInstance | null = null
 let currentBuild: ReplicadBuildSnapshot | null = null
+let currentTrace: ReplicadTrace | null = null
 const DEFAULT_MEMO_KEY = 'default_shapes'
 
 // The user's code opens the sandboxed body, so its line numbers are the ones
@@ -248,6 +251,7 @@ async function buildFromCode(
   code: string,
   params?: Record<string, unknown>,
   options?: BuildOptions,
+  file?: string,
 ) {
   await init()
 
@@ -270,16 +274,26 @@ async function buildFromCode(
   let errorResult = null
   let location = null
 
+  const trace = file && OC ? traceReplicadRun(OC, { file, code }) : null
   try {
-    shapes = runFunctionCode(code, params)
+    shapes = trace
+      ? trace.run(() => runFunctionCode(code, params))
+      : runFunctionCode(code, params)
   } catch (e) {
     errorResult = formatException(OC, e)
     location = userCodeLocation(e, code)
   }
 
   const logs = stopCapturingLogs()
+  if (trace?.failure) {
+    const { message, stack } = formatException(OC, trace.failure.error)
+    console.warn(
+      `Source tracing stopped; this build has no source lines.\n${stack ?? message}`,
+    )
+  }
 
   if (errorResult) {
+    trace?.dispose()
     return {
       error: true as const,
       message: errorResult.message,
@@ -296,7 +310,9 @@ async function buildFromCode(
     if (options?.geometrySummary) geometry = summarizeGeometry(cleaned)
   })
   const buildId = crypto.randomUUID()
-  currentBuild = { buildId, shapes: cleanedShapes }
+  currentTrace?.dispose()
+  currentTrace = trace
+  currentBuild = { buildId, shapes: cleanedShapes, sources: trace?.sourceOf }
 
   return {
     error: false as const,

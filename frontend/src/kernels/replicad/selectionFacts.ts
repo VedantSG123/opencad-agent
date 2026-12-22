@@ -1,6 +1,7 @@
 import type { AnyShape, Edge, Face } from 'replicad'
 import { getOC, localGC, measureShapeSurfaceProperties } from 'replicad'
-import type { ReferenceFact } from 'shared/geometry'
+import type { TopoDS_Shape } from 'replicad-opencascadejs/src/replicad_with_exceptions.js'
+import type { EntitySource, ReferenceFact } from 'shared/geometry'
 import { partReference, referenceSchema } from 'shared/references'
 
 import { summarizePart } from './geometrySummary'
@@ -15,6 +16,7 @@ import { isMeshShape } from './shape-format'
 export type ReplicadBuildSnapshot = {
   buildId: string
   shapes: CleanedShape[]
+  sources?: (shape: TopoDS_Shape) => EntitySource | undefined
 }
 
 function xyz(value: {
@@ -175,19 +177,31 @@ function adjacentFaceFacts(shape: AnyShape, edge: Edge) {
 function inspectShape(
   output: CleanedShape | undefined,
   entity: ReplicadEntity,
+  sources: ReplicadBuildSnapshot['sources'],
 ): ReplicadReference | null {
   const shape = output?.shape
   if (!output || !isMeshShape(shape)) return null
   const { name: part } = output
   if (entity.kind === 'part') {
     const summary = summarizePart(output)
-    return partReference(part, summary.kind === 'brep' ? summary : undefined)
+    return partReference(
+      part,
+      summary.kind === 'brep' ? summary : undefined,
+      sources?.(shape.wrapped)?.madeBy,
+    )
   }
   if (entity.kind === 'face') {
     const faces = shape.faces
     try {
       const face = faces.find((face) => face.hashCode === entity.hash)
-      return face ? { kind: 'face', part, ...describeFace(face) } : null
+      return face
+        ? {
+            kind: 'face',
+            part,
+            ...describeFace(face),
+            ...sources?.(face.wrapped),
+          }
+        : null
     } finally {
       faces.forEach((face) => face.delete())
     }
@@ -202,6 +216,7 @@ function inspectShape(
       part,
       ...describeEdge(edge),
       ...(adjacentFaces.length > 0 && { adjacentFaces }),
+      ...sources?.(edge.wrapped),
     }
   } finally {
     edges.forEach((edge) => edge.delete())
@@ -215,7 +230,11 @@ export function inspectReplicadSelection(
   return request.entities.map((entity) => {
     if (!entity || snapshot?.buildId !== request.buildId) return null
     try {
-      const reference = inspectShape(snapshot.shapes[entity.partIndex], entity)
+      const reference = inspectShape(
+        snapshot.shapes[entity.partIndex],
+        entity,
+        snapshot.sources,
+      )
       const parsed = referenceSchema.safeParse(reference)
       if (parsed.success && parsed.data.kind !== 'file') return parsed.data
     } catch {

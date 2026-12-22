@@ -16,6 +16,7 @@ export function ReplicadCompiler() {
     if (!project?.file || !project.directory) return null
     return toFsPath(project.directory, project.file)
   }, [project])
+  const mainFile = mainFilePath?.replace(/^\//, '') ?? null
 
   const selectMainFileContent = React.useCallback(
     (state: KernelFilesState) =>
@@ -26,7 +27,7 @@ export function ReplicadCompiler() {
 
   React.useEffect(() => {
     let cancelled = false
-    if (!mainFilePath || editorContent !== undefined) {
+    if (!mainFile || editorContent !== undefined) {
       Promise.resolve().then(() => {
         if (!cancelled) {
           setFsContent(undefined)
@@ -35,11 +36,7 @@ export function ReplicadCompiler() {
       return
     }
 
-    const normalizedPath = mainFilePath.startsWith('/')
-      ? mainFilePath.slice(1)
-      : mainFilePath
-
-    readFile(normalizedPath)
+    readFile(mainFile)
       .then((content) => {
         if (!cancelled) setFsContent(content)
       })
@@ -52,7 +49,7 @@ export function ReplicadCompiler() {
     return () => {
       cancelled = true
     }
-  }, [mainFilePath, editorContent, readFile])
+  }, [mainFile, editorContent, readFile])
 
   const mainFileContent = editorContent ?? fsContent
 
@@ -69,12 +66,12 @@ export function ReplicadCompiler() {
     if (!workerReady || mainFileContent === undefined) return
 
     const timer = setTimeout(() => {
-      setCode(mainFileContent)
+      setCode(mainFileContent, mainFile)
       build()
     }, 500)
 
     return () => clearTimeout(timer)
-  }, [mainFileContent, workerReady, setCode, build])
+  }, [mainFileContent, workerReady, setCode, build, mainFile])
 
   return null
 }
