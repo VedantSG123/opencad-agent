@@ -9,11 +9,13 @@ import type {
 } from '@/types/provider'
 
 const PROVIDERS_KEY = ['providers'] as const
-const AUTHENTICATED_PROVIDERS_KEY = ['providers', 'authenticated'] as const
+const AUTHENTICATED_PROVIDERS_KEY = [...PROVIDERS_KEY, 'authenticated'] as const
+const PROVIDERS_STALE_TIME = 60_000
 
 export function useProviders() {
   return useQuery({
     queryKey: PROVIDERS_KEY,
+    staleTime: PROVIDERS_STALE_TIME,
     queryFn: () =>
       axiosInstance
         .get<Record<string, Provider>>('/providers')
@@ -24,6 +26,7 @@ export function useProviders() {
 export function useAuthenticatedProviders() {
   return useQuery({
     queryKey: AUTHENTICATED_PROVIDERS_KEY,
+    staleTime: PROVIDERS_STALE_TIME,
     queryFn: () =>
       axiosInstance
         .get<AuthenticatedStatus>('/providers/authenticated')
@@ -35,10 +38,8 @@ export function useInvalidateProviders() {
   const queryClient = useQueryClient()
   return {
     invalidateProviders: async () => {
+      await queryClient.cancelQueries({ queryKey: PROVIDERS_KEY })
       await queryClient.invalidateQueries({ queryKey: PROVIDERS_KEY })
-      await queryClient.invalidateQueries({
-        queryKey: AUTHENTICATED_PROVIDERS_KEY,
-      })
     },
   }
 }
