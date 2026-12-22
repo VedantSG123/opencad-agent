@@ -1,7 +1,7 @@
 import { Button, Tooltip } from '@heroui/react'
 import {
   ArrowDown01Icon,
-  CleanIcon,
+  BanIcon,
   TerminalIcon,
 } from '@hugeicons/core-free-icons'
 import * as React from 'react'
@@ -70,7 +70,7 @@ export function Console({
                 aria-label='Clear console'
                 isDisabled={logs.length === 0}
               >
-                <Icon icon={CleanIcon} size={14} aria-hidden />
+                <Icon icon={BanIcon} className='-scale-x-100' aria-hidden />
               </Button>
               <Tooltip.Content>
                 <p>Clear console</p>
