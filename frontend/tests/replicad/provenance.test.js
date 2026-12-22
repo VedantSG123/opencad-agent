@@ -359,3 +359,92 @@ test('each source names its function and quotes its line, trimmed and cut to the
     faces.forEach((face) => face.delete())
   }
 })
+
+const BORED_PLATE = [
+  'function main({ makeBaseBox, makeCylinder }) {',
+  '  const plate = makeBaseBox(40, 30, 8)',
+  '  const bored = plate.cut(makeCylinder(3, 20, [0, 0, -5]))',
+  '  return bored',
+  '}',
+].join('\n')
+
+function everyFaceSource(shape, trace) {
+  const faces = shape.faces
+  try {
+    return faces.map((face) => trace.sourceOf(face.wrapped))
+  } finally {
+    faces.forEach((face) => face.delete())
+  }
+}
+
+test('a failure while recording drops every source and the build still succeeds', () => {
+  const Cut = oc.BRepAlgoAPI_Cut_3
+  const modified = Cut.prototype.Modified
+  const error = new Error('history unavailable')
+  Cut.prototype.Modified = () => {
+    throw error
+  }
+  let built
+  try {
+    built = build(BORED_PLATE)
+  } finally {
+    Cut.prototype.Modified = modified
+  }
+  const { shape, trace } = built
+  expect(trace.failure).toEqual({ error })
+  expect(everyFaceSource(shape, trace)).toEqual(Array(7).fill(undefined))
+})
+
+test('a file path outside the project stops tracing before the build runs', () => {
+  const Cut = oc.BRepAlgoAPI_Cut_3
+  const trace = traceReplicadRun(oc, {
+    file: '/home/someone/plate.js',
+    code: BORED_PLATE,
+  })
+  traces.push(trace)
+  let cutDuringRun
+  const shape = trace.run(() => {
+    cutDuringRun = oc.BRepAlgoAPI_Cut_3
+    return runFunctionWithContext(`${BORED_PLATE}\nreturn main(cad)`, { cad })
+  })
+  expect(cutDuringRun).toBe(Cut)
+  expect(trace.failure.error.message).toBe(
+    'Source files must be relative to the project directory. Got: /home/someone/plate.js',
+  )
+  expect(everyFaceSource(shape, trace)).toEqual(Array(7).fill(undefined))
+})
+
+test('every list a history query returns is freed', () => {
+  const lists = []
+  const patched = ['BRepAlgoAPI_Cut_3', 'BRepFilletAPI_MakeFillet'].flatMap(
+    (name) =>
+      ['Modified', 'Generated'].map((query) => {
+        const prototype = oc[name].prototype
+        const original = prototype[query]
+        prototype[query] = function (shape) {
+          const list = original.call(this, shape)
+          lists.push(list)
+          return list
+        }
+        return () => {
+          prototype[query] = original
+        }
+      }),
+  )
+  try {
+    build(
+      [
+        'function main({ makeBaseBox, makeCylinder }) {',
+        '  const plate = makeBaseBox(40, 30, 8)',
+        '  const bored = plate.cut(makeCylinder(3, 20, [0, 0, -5]))',
+        "  const rounded = bored.fillet(1, (e) => e.inDirection('Z'))",
+        '  return rounded',
+        '}',
+      ].join('\n'),
+    )
+  } finally {
+    patched.forEach((restore) => restore())
+  }
+  expect(lists.length).toBeGreaterThan(0)
+  expect(lists.filter((list) => !list.isDeleted())).toHaveLength(0)
+})

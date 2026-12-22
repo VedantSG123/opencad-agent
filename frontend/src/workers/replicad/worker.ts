@@ -285,6 +285,12 @@ async function buildFromCode(
   }
 
   const logs = stopCapturingLogs()
+  if (trace?.failure) {
+    const { message, stack } = formatException(OC, trace.failure.error)
+    console.warn(
+      `Source tracing stopped; this build has no source lines.\n${stack ?? message}`,
+    )
+  }
 
   if (errorResult) {
     trace?.dispose()

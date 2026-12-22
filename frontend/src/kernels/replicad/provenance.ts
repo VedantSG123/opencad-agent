@@ -109,6 +109,8 @@ function changed(made: SourceLocation, by: SourceLocation): EntitySource {
 export type ReplicadTrace = {
   run<T>(build: () => T): T
   sourceOf: (shape: TopoDS_Shape) => EntitySource | undefined
+  /** What stopped tracing, after which the build has no sources. */
+  readonly failure: { error: unknown } | null
   dispose(): void
 }
 
@@ -126,14 +128,16 @@ export function traceReplicadRun(
 ): ReplicadTrace {
   const sources = new ShapeMap<EntitySource>()
   const lines = code.split('\n')
-  const fileIsValid = sourceLocationSchema.shape.file.safeParse(file).success
+  const fileCheck = sourceLocationSchema.shape.file.safeParse(file)
   const kinds = [
     oc.TopAbs_ShapeEnum.TopAbs_FACE as ShapeKind,
     oc.TopAbs_ShapeEnum.TopAbs_EDGE as ShapeKind,
   ]
   const vertexKind = oc.TopAbs_ShapeEnum.TopAbs_VERTEX as ShapeKind
   const anything = oc.TopAbs_ShapeEnum.TopAbs_SHAPE as ShapeKind
-  let failed = false
+  let failure: { error: unknown } | null = fileCheck.success
+    ? null
+    : { error: new Error(`${fileCheck.error.issues[0].message} Got: ${file}`) }
 
   function subShapes(shape: TopoDS_Shape, kind: ShapeKind): TopoDS_Shape[] {
     const seen = new ShapeMap<true>()
@@ -151,16 +155,16 @@ export function traceReplicadRun(
     return found
   }
 
+  /** Empties and frees `list`: the bindings return a new copy from each history query. */
   function listed(list: TopTools_ListOfShape): TopoDS_Shape[] {
-    const copy = new oc.TopTools_ListOfShape_3(list)
     const shapes: TopoDS_Shape[] = []
     try {
-      while (copy.Size() > 0) {
-        shapes.push(copy.First_1())
-        copy.RemoveFirst()
+      while (list.Size() > 0) {
+        shapes.push(list.First_1())
+        list.RemoveFirst()
       }
     } finally {
-      copy.delete()
+      list.delete()
     }
     return shapes
   }
@@ -271,7 +275,7 @@ export function traceReplicadRun(
     const inputMethods = INPUT_METHODS[name] ?? []
     const Tracked = function (...args: unknown[]) {
       const builder = new Original(...args)
-      const site = failed ? null : callSite()
+      const site = failure ? null : callSite()
       if (!site) return builder
       const inputs = shapesIn(args)
       let recorded = false
@@ -292,7 +296,7 @@ export function traceReplicadRun(
           configurable: true,
           value(...accessorArgs: unknown[]) {
             const output: unknown = read.apply(builder, accessorArgs)
-            if (!recorded && !failed) {
+            if (!recorded && !failure) {
               recorded = true
               try {
                 record(
@@ -302,8 +306,8 @@ export function traceReplicadRun(
                   inputs,
                   isTransform,
                 )
-              } catch {
-                failed = true
+              } catch (error) {
+                failure = { error }
                 sources.deleteShapes()
               }
             }
@@ -335,7 +339,7 @@ export function traceReplicadRun(
 
   return {
     run<T>(build: () => T): T {
-      if (!fileIsValid) return build()
+      if (failure) return build()
       const module = oc as unknown as Record<string, unknown>
       const originals = builderClasses()
       const limit = StackError.stackTraceLimit
@@ -350,7 +354,10 @@ export function traceReplicadRun(
         StackError.stackTraceLimit = limit
       }
     },
-    sourceOf: (shape) => (failed ? undefined : sources.get(shape)),
+    sourceOf: (shape) => (failure ? undefined : sources.get(shape)),
+    get failure() {
+      return failure
+    },
     dispose() {
       sources.deleteShapes()
     },
