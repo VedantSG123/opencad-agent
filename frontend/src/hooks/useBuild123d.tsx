@@ -104,7 +104,11 @@ export function createBuild123dStore(projectDirectory?: string) {
     const build = async (request: BuildRequest) => {
       await run(
         (identity) =>
-          window.electron?.runBuild123d({ ...request, ...identity }),
+          window.electron?.runBuild123d({
+            geometrySummary: true,
+            ...request,
+            ...identity,
+          }),
         request.mainPath,
       )
     }

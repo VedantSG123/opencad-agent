@@ -6,14 +6,17 @@ import { CadViewer } from '@/components-3d/cad-viewer/ReplicadViewer'
 import type { StageHandle } from '@/components-3d/helpers/Stage'
 import { BusyIndicator } from '@/components/cad/BusyIndicator'
 import { ExportButton } from '@/components/cad/export/ExportButton'
+import { PickModeMenu } from '@/components/cad/PickModeMenu'
+import type { PickMode } from '@/components/cad/picks'
 import { ResetViewButton } from '@/components/cad/ResetViewButton'
 import { SelectionReadout } from '@/components/cad/SelectionReadout'
 import { ViewportStatusBar } from '@/components/cad/ViewportStatusBar'
 import { Icon } from '@/components/icons/HugeIcon'
 import { useReplicad } from '@/hooks/useReplicad'
+import { useReplicadInteraction } from '@/hooks/useReplicadInteraction'
 import { cn } from '@/lib/utils'
-import type { SelectedComponent } from '@/types'
 
+import { useMentionInChat } from '../context/ChatMentionContext'
 import { useEditor } from './editor/context'
 import { ReplicadParametersPanel } from './editor/ReplicadParametersPanel'
 import { ReplicadCompiler } from './ReplicadCompiler'
@@ -21,16 +24,16 @@ import { ReplicadExportDialog } from './ReplicadExportDialog'
 
 export function ReplicadViewport() {
   const { project } = useEditor()
-  const shapes = useReplicad((state) => state.shapes)
+  const preview = useReplicad((state) => state.preview)
   const hasError = !!useReplicad((state) => state.error)
   const workerReady = useReplicad((state) => state.workerReady)
   const isCompiling = useReplicad((state) => state.isCompiling)
   const defaultParams = useReplicad((state) => state.defaultParams)
   const build = useReplicad((state) => state.build)
   const stageRef = React.useRef<StageHandle>(null)
-  const [selection, setSelection] = React.useState<SelectedComponent | null>(
-    null,
-  )
+  const interaction = useReplicadInteraction(preview)
+  const mentionInChat = useMentionInChat()
+  const [mode, setMode] = React.useState<PickMode>('faces-and-edges')
   const [showParams, setShowParams] = React.useState(true)
   const [isExportOpen, setIsExportOpen] = React.useState(false)
 
@@ -56,16 +59,22 @@ export function ReplicadViewport() {
       )}
       {workerReady && (
         <CadViewer
-          shapes={shapes || []}
+          shapes={preview?.shapes ?? []}
           hasError={hasError}
+          mode={mode}
           stageRef={stageRef}
-          onSelect={setSelection}
+          interaction={interaction}
         />
       )}
 
       <ViewportStatusBar>
         <ResetViewButton stageRef={stageRef} />
-        <SelectionReadout selection={selection} />
+        <SelectionReadout
+          selection={interaction.selection}
+          count={interaction.count}
+          references={interaction.references}
+          onMention={mentionInChat}
+        />
         <BusyIndicator active={isCompiling} label='Compiling...' />
       </ViewportStatusBar>
       {/* Viewport Ribbon Bar */}
@@ -88,6 +97,7 @@ export function ReplicadViewport() {
             </Button>
           )}
 
+          <PickModeMenu value={mode} onChange={setMode} />
           <ExportButton onPress={() => setIsExportOpen(true)} />
         </div>
       )}
@@ -108,7 +118,7 @@ export function ReplicadViewport() {
           isOpen={isExportOpen}
           onClose={() => setIsExportOpen(false)}
           project={project}
-          shapes={shapes}
+          shapes={preview?.shapes}
         />
       )}
     </div>

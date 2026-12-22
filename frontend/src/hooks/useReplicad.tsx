@@ -8,11 +8,13 @@ import { getBuilderApi } from '@/kernels/replicad/builderApi'
 import type { WorkerBuildResult } from '@/kernels/replicad/builderApi'
 import { toBuildReport } from '@/kernels/replicad/buildReport'
 import { inSeries } from '@/kernels/replicad/inSeries'
-import type { LogEntry, MeshRenderOutput, SvgRenderOutput } from '@/types'
+import type { LogEntry, ReplicadPreview } from '@/types'
 
 type ReplicadState = {
   code: string
-  shapes: (MeshRenderOutput | SvgRenderOutput)[] | null
+  /** The project file `code` came from, relative to the project directory. */
+  file: string | null
+  preview: ReplicadPreview | null
   error: Error | null
   workerReady: boolean
   isCompiling: boolean
@@ -21,7 +23,7 @@ type ReplicadState = {
 }
 
 type ReplicadActions = {
-  setCode: (code: string) => void
+  setCode: (code: string, file: string | null) => void
   build: (params?: Record<string, unknown>) => Promise<void>
   /**
    * Builds `request.source` straight away and answers with the result. Not
@@ -99,14 +101,20 @@ export function createReplicadStore() {
       code: string,
       params?: Record<string, unknown>,
       options?: BuildOptions,
+      file?: string | null,
     ): Promise<WorkerBuildResult> => {
       set({ isCompiling: true })
       try {
-        const result = await builderApi.buildFromCode(code, params, options)
+        const result = await builderApi.buildFromCode(
+          code,
+          params,
+          options,
+          file ?? undefined,
+        )
 
         if (!result.error) {
           set({
-            shapes: result.shapes,
+            preview: { buildId: result.buildId, shapes: result.shapes },
             error: null,
             logs: result.logs,
             defaultParams: result.defaultParams || null,
@@ -118,7 +126,7 @@ export function createReplicadStore() {
             timestamp: Date.now(),
           }
           set({
-            shapes: null,
+            preview: null,
             error: new Error(result.message),
             logs: [...result.logs, errorLog] as LogEntry[],
             defaultParams: null,
@@ -133,7 +141,7 @@ export function createReplicadStore() {
           timestamp: Date.now(),
         }
         set({
-          shapes: null,
+          preview: null,
           error: err,
           logs: [errorLog],
           defaultParams: null,
@@ -151,18 +159,22 @@ export function createReplicadStore() {
     }
 
     const build = async (params?: Record<string, unknown>) => {
-      const { code } = get()
+      const { code, file } = get()
       if (!code) {
-        set({ shapes: null, error: null, logs: [], defaultParams: null })
+        set({ preview: null, error: null, logs: [], defaultParams: null })
         return
       }
-      await run(code, params)
+      await run(code, params, undefined, file)
     }
 
-    const buildForAgent = async ({ source, geometrySummary }: BuildRequest) => {
-      set({ code: source })
+    const buildForAgent = async ({
+      source,
+      file,
+      geometrySummary,
+    }: BuildRequest) => {
+      set({ code: source, file })
       const started = performance.now()
-      const result = await run(source, undefined, { geometrySummary })
+      const result = await run(source, undefined, { geometrySummary }, file)
       return toBuildReport(result, performance.now() - started)
     }
 
@@ -170,13 +182,14 @@ export function createReplicadStore() {
 
     return {
       code: DEFAULT_SCRIPT.trim(),
+      file: null,
       workerReady: workerInitialized,
       isCompiling: false,
-      shapes: null,
+      preview: null,
       error: null,
       logs: [],
       defaultParams: null,
-      setCode: (code: string) => set({ code }),
+      setCode: (code: string, file: string | null) => set({ code, file }),
       build: runBuild,
       buildForAgent,
       initWorker,

@@ -21,7 +21,7 @@ export function summarizeGeometry(
   return { parts, overall: summarizeOverall(parts) }
 }
 
-function summarizePart({
+export function summarizePart({
   name,
   shape,
 }: Pick<CleanedShape, 'name' | 'shape'>): GeometryPart {

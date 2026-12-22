@@ -14,6 +14,7 @@ import base64
 import json
 import sys
 from collections.abc import Sequence
+from pathlib import Path
 
 import build123d  # noqa: F401
 import numpy as np
@@ -21,7 +22,9 @@ from numpy.typing import NDArray
 from ocp_tessellate.convert import tessellate_group, to_ocpgroup
 from ocp_tessellate.types import Tessellation
 
+from entity_facts import entity_facts
 from pipeline_types import EncodedBuffer, ShownObject
+from provenance import Provenance
 from script_runner import execute, exit_without_finalizing, read_request
 
 
@@ -113,7 +116,9 @@ def json_default(obj: object) -> object:
 
 
 def tessellate(
-    shown: Sequence[ShownObject], geometry_summary: bool = False
+    shown: Sequence[ShownObject],
+    geometry_summary: bool = False,
+    provenance: Provenance | None = None,
 ) -> dict[str, object]:
     group, instances = to_ocpgroup(
         *[entry['object'] for entry in shown],
@@ -130,10 +135,16 @@ def tessellate(
     shapes: dict[str, object]
     meshed, shapes, _mapping = tessellate_group(group, instances, {})
     encode_inline_buffers(shapes)
+    facts = entity_facts(instances, meshed)
+    if provenance is not None:
+        provenance.attach(shapes, group, instances, facts)
 
     return {
         'ok': True,
-        'instances': [encode_instance(instance) for instance in meshed],
+        'instances': [
+            {**encode_instance(instance), **({'facts': found} if found else {})}
+            for instance, found in zip(meshed, facts)
+        ],
         'shapes': shapes,
         **({'geometry': geometry} if geometry_summary else {}),
     }
@@ -141,10 +152,14 @@ def tessellate(
 
 def main() -> int:
     request = read_request()
-    payload = execute(
-        request,
-        lambda shown: tessellate(shown, request.get('geometrySummary', False)),
-    )
+    provenance = Provenance(Path(request['cwd']))
+    with provenance.track():
+        payload = execute(
+            request,
+            lambda shown: tessellate(
+                shown, request.get('geometrySummary', False), provenance
+            ),
+        )
     json.dump(payload, sys.stdout, default=json_default)
     sys.stdout.flush()
     return 0

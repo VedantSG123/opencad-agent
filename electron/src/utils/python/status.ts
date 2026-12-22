@@ -10,6 +10,8 @@ import { probeInterpreter } from './probe.js'
 // Probing costs an OCCT import, so the answer is held until something that
 // could change it happens - an install, a repair, a new interpreter.
 let cached: PythonEnvStatus | null = null
+let inFlight: Promise<PythonEnvStatus> | null = null
+let generation = 0
 const invalidationListeners = new Set<() => void>()
 
 export function onPythonStatusInvalidated(listener: () => void) {
@@ -17,15 +19,13 @@ export function onPythonStatusInvalidated(listener: () => void) {
 }
 
 export function invalidatePythonStatus() {
+  generation++
   cached = null
+  inFlight = null
   for (const listener of invalidationListeners) listener()
 }
 
-export async function getPythonStatus(): Promise<PythonEnvStatus> {
-  if (cached) {
-    return cached
-  }
-
+async function resolvePythonStatus(): Promise<PythonEnvStatus> {
   const custom = getSettings().python.interpreter
   const source = custom ? 'custom' : 'managed'
   const interpreter = custom ?? MANAGED_INTERPRETER
@@ -36,26 +36,24 @@ export async function getPythonStatus(): Promise<PythonEnvStatus> {
     if (!custom) {
       return { state: 'not-installed' }
     }
-    cached = {
+    return {
       state: 'broken',
       source,
       interpreter,
       reason: `No interpreter at ${interpreter}`,
     }
-    return cached
   }
 
   const probe = await probeInterpreter(interpreter)
   if (!probe.ok) {
-    cached = { state: 'broken', source, interpreter, reason: probe.reason }
-    return cached
+    return { state: 'broken', source, interpreter, reason: probe.reason }
   }
 
   const drifted = Object.entries(PYTHON_REQUIREMENTS).some(
     ([name, pinned]) => probe.packages[name] !== pinned,
   )
 
-  cached = drifted
+  return drifted
     ? {
         state: 'outdated',
         source,
@@ -71,6 +69,32 @@ export async function getPythonStatus(): Promise<PythonEnvStatus> {
         pythonVersion: probe.pythonVersion,
         packages: probe.packages,
       }
+}
 
-  return cached
+export function getPythonStatus(): Promise<PythonEnvStatus> {
+  if (cached) {
+    return Promise.resolve(cached)
+  }
+  if (inFlight) {
+    return inFlight
+  }
+
+  const currentGeneration = generation
+  const promise = resolvePythonStatus()
+    .then((status) => {
+      if (
+        generation === currentGeneration &&
+        status.state !== 'not-installed'
+      ) {
+        cached = status
+      }
+      return status
+    })
+    .finally(() => {
+      if (inFlight === promise) {
+        inFlight = null
+      }
+    })
+  inFlight = promise
+  return promise
 }

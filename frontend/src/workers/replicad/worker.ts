@@ -5,6 +5,11 @@ import type { BuildOptions, GeometrySummary } from 'shared'
 
 import { summarizeGeometry } from '@/kernels/replicad/geometrySummary'
 import { initOCC } from '@/kernels/replicad/init-occ'
+import type { ReplicadTrace } from '@/kernels/replicad/provenance'
+import { traceReplicadRun } from '@/kernels/replicad/provenance'
+import type { ReplicadSelectionRequest } from '@/kernels/replicad/selection'
+import type { ReplicadBuildSnapshot } from '@/kernels/replicad/selectionFacts'
+import { inspectReplicadSelection } from '@/kernels/replicad/selectionFacts'
 import type { CleanedShape } from '@/kernels/replicad/shape-format'
 import { getRenderOutput, isMeshShape } from '@/kernels/replicad/shape-format'
 import type { ExportConfiguration, ExportFileTypes } from '@/types'
@@ -17,7 +22,8 @@ import {
 
 let loaded = false
 let OC: OpenCascadeInstance | null = null
-const SHAPE_MEMO: Record<string, CleanedShape[]> = {}
+let currentBuild: ReplicadBuildSnapshot | null = null
+let currentTrace: ReplicadTrace | null = null
 const DEFAULT_MEMO_KEY = 'default_shapes'
 
 // The user's code opens the sandboxed body, so its line numbers are the ones
@@ -245,6 +251,7 @@ async function buildFromCode(
   code: string,
   params?: Record<string, unknown>,
   options?: BuildOptions,
+  file?: string,
 ) {
   await init()
 
@@ -267,16 +274,26 @@ async function buildFromCode(
   let errorResult = null
   let location = null
 
+  const trace = file && OC ? traceReplicadRun(OC, { file, code }) : null
   try {
-    shapes = runFunctionCode(code, params)
+    shapes = trace
+      ? trace.run(() => runFunctionCode(code, params))
+      : runFunctionCode(code, params)
   } catch (e) {
     errorResult = formatException(OC, e)
     location = userCodeLocation(e, code)
   }
 
   const logs = stopCapturingLogs()
+  if (trace?.failure) {
+    const { message, stack } = formatException(OC, trace.failure.error)
+    console.warn(
+      `Source tracing stopped; this build has no source lines.\n${stack ?? message}`,
+    )
+  }
 
   if (errorResult) {
+    trace?.dispose()
     return {
       error: true as const,
       message: errorResult.message,
@@ -287,13 +304,19 @@ async function buildFromCode(
   }
 
   let geometry: GeometrySummary | undefined
-  const renderOutput = getRenderOutput(shapes, (cleanedShapes) => {
-    SHAPE_MEMO[DEFAULT_MEMO_KEY] = cleanedShapes
-    if (options?.geometrySummary) geometry = summarizeGeometry(cleanedShapes)
+  let cleanedShapes: CleanedShape[] = []
+  const renderOutput = getRenderOutput(shapes, (cleaned) => {
+    cleanedShapes = cleaned
+    if (options?.geometrySummary) geometry = summarizeGeometry(cleaned)
   })
+  const buildId = crypto.randomUUID()
+  currentTrace?.dispose()
+  currentTrace = trace
+  currentBuild = { buildId, shapes: cleanedShapes, sources: trace?.sourceOf }
 
   return {
     error: false as const,
+    buildId,
     shapes: renderOutput,
     logs,
     defaultParams,
@@ -313,11 +336,11 @@ async function exportToFile(
   let resultFiles: Array<{ blob: Blob; name: string }> = []
 
   try {
-    if (!SHAPE_MEMO[memoKey]) {
+    if (memoKey !== DEFAULT_MEMO_KEY || !currentBuild) {
       throw new Error(`No shapes found in memo with key: ${memoKey}`)
     }
 
-    const filteredShapesForExport = SHAPE_MEMO[memoKey]
+    const filteredShapesForExport = currentBuild.shapes
       .map((shape) => {
         if (isMeshShape(shape.shape)) {
           return {
@@ -373,66 +396,18 @@ async function exportToFile(
   }
 }
 
-function getFaceInfo(
-  subShapeIndex: number,
-  faceIndex: number,
-  memoKey: string = DEFAULT_MEMO_KEY,
-) {
-  let face: replicad.Face | null = null
-
-  const shape = SHAPE_MEMO[memoKey]?.[subShapeIndex]?.shape
-
-  if (isMeshShape(shape)) {
-    if (replicad.isShape3D(shape)) {
-      face = (shape as unknown as ShapeGetters).faces?.[faceIndex] || null
-    }
-  }
-
-  if (!face) {
-    return face
-  }
-
-  return {
-    type: face.geomType,
-    center: face.center.toTuple(),
-    normal: face.normalAt().normalize().toTuple(),
-  }
-}
-
-function getEdgeInfo(
-  subShapeIndex: number,
-  edgeIndex: number,
-  memoKey: string = DEFAULT_MEMO_KEY,
-) {
-  let edge: replicad.Edge | null = null
-
-  const shape = SHAPE_MEMO[memoKey]?.[subShapeIndex]?.shape
-
-  if (isMeshShape(shape)) {
-    if (replicad.isShape3D(shape)) {
-      edge = (shape as unknown as ShapeGetters).edges?.[edgeIndex] || null
-    }
-  }
-
-  if (!edge) {
-    return edge
-  }
-
-  return {
-    type: edge.geomType,
-    start: edge.startPoint.toTuple(),
-    end: edge.endPoint.toTuple(),
-    direction: edge.tangentAt().normalize().toTuple(),
-  }
+function inspectSelection(request: ReplicadSelectionRequest) {
+  return inspectReplicadSelection(currentBuild, request)
 }
 
 const service = {
   init,
   buildFromCode,
   exportToFile,
-  getFaceInfo,
-  getEdgeInfo,
+  inspectSelection,
 }
+
+export type CadWorkerService = typeof service
 
 expose(service)
 
@@ -450,9 +425,4 @@ type ExportableShape = {
     binary?: boolean
   }) => Blob
   blobSTEP: () => Blob
-}
-
-type ShapeGetters = {
-  faces?: replicad.Face[]
-  edges?: replicad.Edge[]
 }

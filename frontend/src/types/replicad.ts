@@ -19,11 +19,17 @@ export type SvgRenderOutput = BaseRenderOutput & {
 
 export type MeshRenderOutput = BaseRenderOutput & {
   format: '3d'
+  partIndex: number
   mesh: ReplicadMeshedFaces | null
   edges: ReplicadMeshedEdges | null
   labels?: LabelConfig[]
   error: boolean
   highlights?: number[]
+}
+
+export type ReplicadPreview = {
+  buildId: string
+  shapes: (MeshRenderOutput | SvgRenderOutput)[]
 }
 
 export type RenderFormat = 'svg' | '3d'

@@ -4,7 +4,11 @@ import type { IpcMain, WebContents } from 'electron'
 import { openSCADBuildRequestSchema } from 'shared'
 
 import { buildOpenSCAD, executeOpenSCAD } from '../utils/cad/openscad/run.js'
-import { AppError, createHandler } from '../utils/ipc-utils.js'
+import {
+  AppError,
+  createHandler,
+  onRendererUnload,
+} from '../utils/ipc-utils.js'
 import { validatePath } from '../utils/workspace.js'
 
 export function registerOpenSCADIpc(ipcMain: IpcMain) {
@@ -35,20 +39,12 @@ export function registerOpenSCADIpc(ipcMain: IpcMain) {
       if (!active) {
         active = new Set()
         owners.set(owner, active)
-        const cancel = () => {
+        onRendererUnload(owner, () => {
           for (const controller of owners.get(owner) ?? [])
             controller.abort(
               new Error('The build window closed or navigated away.'),
             )
-        }
-        owner.once('destroyed', cancel)
-        owner.on('render-process-gone', cancel)
-        owner.on(
-          'did-start-navigation',
-          (_event, _url, _inPlace, isMainFrame) => {
-            if (isMainFrame) cancel()
-          },
-        )
+        })
       }
       const controller = new AbortController()
       active.add(controller)

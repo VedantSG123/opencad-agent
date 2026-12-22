@@ -1,7 +1,9 @@
+import type { GeometryPart } from 'shared/build'
 import type {
   Build123dResult,
   EncodedBuffer,
   EncodedInstance,
+  InstanceFacts,
   ShapeLocation,
   ShapeNode,
 } from 'shared/build123d'
@@ -22,6 +24,12 @@ export type DecodedInstance = {
   faceOffsets: Uint32Array
   /** Running segment totals, one longer than `segmentsPerEdge`. */
   edgeOffsets: Uint32Array
+  /**
+   * In the instance's own frame, which ocp_tessellate moves the shape's
+   * location out of, so a centred box spans 0..10 here. Read through
+   * `worldFacts`.
+   */
+  localFacts?: InstanceFacts
 }
 
 /** A leaf of the assembly tree, with its location resolved to world space. */
@@ -31,6 +39,8 @@ export type DecodedPart = {
   name: string
   instance: DecodedInstance
   location: ShapeLocation
+  summary?: Extract<GeometryPart, { kind: 'brep' }>
+  provenance?: ShapeNode['provenance']
   color?: string
   alpha?: number
   /** Draw the far side of the faces too. */
@@ -192,6 +202,7 @@ function decodeInstance(
     uvs: uvs?.length ? uvs : undefined,
     faceOffsets,
     edgeOffsets,
+    localFacts: instance.facts,
   }
 }
 
@@ -258,6 +269,7 @@ function collectParts(
     name: node.name,
     instance,
     location,
+    ...(node.provenance && { provenance: node.provenance }),
     color: typeof node.color === 'string' ? node.color : undefined,
     alpha: node.alpha,
     renderback: node.renderback === true,
@@ -323,5 +335,15 @@ export function decodeModel(
   )
   const parts: DecodedPart[] = []
   collectParts(result.shapes, instances, IDENTITY, parts)
+  const geometry = result.geometry
+  // The runner and ocp_tessellate both visit the same leaves in tree order.
+  if (geometry?.parts.length === parts.length) {
+    for (const [index, part] of parts.entries()) {
+      const summary = geometry.parts[index]
+      if (summary.kind === 'brep' && summary.name === part.name) {
+        part.summary = summary
+      }
+    }
+  }
   return { parts, tree: result.shapes, instances }
 }

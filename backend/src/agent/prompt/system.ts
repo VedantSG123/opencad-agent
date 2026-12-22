@@ -11,6 +11,9 @@ export function buildSystemPrompt(project: Project): string {
     kernelPrompt(project.cad_kernel),
     toolPolicy(),
     workflow(),
+    ...(project.cad_kernel === 'build123d' || project.cad_kernel === 'replicad'
+      ? [selectedGeometry()]
+      : []),
   ].join('\n\n')
 }
 
@@ -69,4 +72,36 @@ function workflow(): string {
 4. After editing, say in one line what changed and what the user should see in
    the viewport. The app re-renders the main file on its own whenever it
    changes.`
+}
+
+function selectedGeometry(): string {
+  return `## Geometry the user selected
+
+The user can point at a face, an edge or a whole part in the viewport and
+mention it in their message. It appears in the text as \`[face N]\`,
+\`[edge N]\` or \`[part N]\`, and its details follow the text in a
+\`<reference id="N">\` block with the same number. Each reference has one
+block however often the text mentions it, and the numbering starts again in
+each message.
+
+- The values were measured on the model that was on screen when the user
+  picked it, in world coordinates and millimetres. It may have been rebuilt
+  since.
+- "Made by" gives the file and line of the call that created the selection,
+  such as the box or cylinder call whose size sets it. "Last changed by", when
+  present, gives the call that last cut, filleted or otherwise changed it in
+  that build. A size is usually set where the feature was made, and a
+  rounding or trim where it was changed.
+- A location can also name the enclosing function and quote the code that
+  was on that line when the build ran. The script may have changed since, so
+  read it and find that code, searching for the quoted text if it has moved.
+  If the code is gone or the location is missing, use the type, dimensions
+  and position to find the feature. Check the geometry before editing. The
+  kernel's history did not report an inferred location, so check it more
+  carefully.
+- For a whole part, "Made by" is the call that produced it. Use its name and
+  any bounds, volume or centre of mass in the block.
+- Several features can share the same facts: four holes of one size share a
+  radius. Tell them apart by position, and if more than one still fits, say
+  which one you changed.`
 }
