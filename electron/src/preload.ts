@@ -66,6 +66,11 @@ export interface ElectronAPI {
     mode: 'file' | 'directory'
     extension?: string
   }) => Promise<Result<{ canceled: boolean; filePaths: string[] }>>
+  chooseExportDestination: (
+    filename: string,
+  ) => Promise<Result<{ id: string; filename: string } | null>>
+  writeExportFile: (id: string, bytes: Uint8Array) => Promise<Result<void>>
+  discardExportDestination: (id: string) => Promise<Result<void>>
   readFile: (filePath: string) => Promise<Result<string>>
   writeFile: (filePath: string, content: string) => Promise<Result<void>>
   mkdir: (dirPath: string) => Promise<Result<void>>
@@ -202,6 +207,10 @@ const api: ElectronAPI = {
   },
   pingBackend: () => ipcRenderer.invoke('backend:ping'),
   openFileDialog: (options) => ipcRenderer.invoke('dialog:open', options),
+  chooseExportDestination: (filename) =>
+    ipcRenderer.invoke('export:choose', filename),
+  writeExportFile: (id, bytes) => ipcRenderer.invoke('export:write', id, bytes),
+  discardExportDestination: (id) => ipcRenderer.invoke('export:discard', id),
   readFile: (filePath) => ipcRenderer.invoke('fs:read', filePath),
   writeFile: (filePath, content) =>
     ipcRenderer.invoke('fs:write', filePath, content),

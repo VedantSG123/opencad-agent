@@ -1,162 +1,222 @@
 import { Button, Modal } from '@heroui/react'
-import { Download04Icon } from '@hugeicons/core-free-icons'
-import type * as React from 'react'
+import { useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 
-import { Icon } from '@/components/icons/HugeIcon'
+import { Console } from '@/components/console/Console'
 import type { LogEntry } from '@/types'
 
-import type { ExportFormat } from './ExportFormatList'
-import { ExportFormatList } from './ExportFormatList'
-import { ExportLogPanel } from './ExportLogPanel'
-import type { ExportPhase } from './ExportStatus'
-import { ExportSpinner, ExportStatusLine } from './ExportStatus'
+import { ExportFormatSelect } from './ExportFormatSelect'
+import type { ExportFormat } from './ExportFormatSelect'
 
-/**
- * The export dialog every kernel shares. Each kernel owns how a file gets
- * written; this owns how choosing, running, and saving one looks.
- *
- * The form never leaves the screen. Picking another format after a run is how
- * you export again, so the dialog drops back to idle when the format changes.
- */
-export function ExportDialog({
-  isOpen,
-  onClose,
-  projectName,
-  kernel,
-  note,
-  description,
-  formats,
-  format,
-  onFormatChange,
-  options,
-  filename,
-  phase,
-  size,
-  fileCount,
-  error,
-  logs,
-  onExport,
-  onSave,
-}: {
+export type ExportOutput =
+  | { blob: Blob; logs?: LogEntry[] }
+  | { error: string; logs?: LogEntry[] }
+
+type ExportStatus =
+  | { phase: 'idle' | 'choosing' }
+  | { phase: 'exporting'; filename: string }
+  | { phase: 'saved' | 'downloaded'; filename: string; logs?: LogEntry[] }
+  | { phase: 'error'; message: string; logs?: LogEntry[] }
+
+interface ExportDialogProps {
   isOpen: boolean
   onClose: () => void
-  projectName: string
-  kernel: string
-  /** A short qualifier after the kernel name in the header. */
-  note?: string
-  description?: string
   formats: ExportFormat[]
   format: string
   onFormatChange: (id: string) => void
-  /** Settings for the selected format, shown under the list. */
-  options?: { title: string; content: React.ReactNode }
+  scope: string
   filename: string
-  phase: ExportPhase
-  size?: number
-  fileCount?: number
-  error?: string
-  logs: LogEntry[]
-  onExport: () => void
-  onSave: () => void
-}) {
-  const isBusy = phase === 'exporting'
-  const isDone = phase === 'success' || phase === 'error'
+  options?: (disabled: boolean) => ReactNode
+  prepareExport: () => Promise<ExportOutput>
+}
+
+function requestDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  document.body.append(link)
+  link.click()
+  link.remove()
+  URL.revokeObjectURL(url)
+}
+
+export function ExportDialog({
+  isOpen,
+  onClose,
+  formats,
+  format,
+  onFormatChange,
+  scope,
+  filename,
+  options,
+  prepareExport,
+}: ExportDialogProps) {
+  const [status, setStatus] = useState<ExportStatus>({ phase: 'idle' })
+  const activeJob = useRef<AbortController>(null)
+  const desktop = window.electron
+  const busy = status.phase === 'choosing' || status.phase === 'exporting'
+  const logs = 'logs' in status ? status.logs : undefined
+
+  useEffect(() => () => activeJob.current?.abort(), [])
+
+  async function saveExport() {
+    if (activeJob.current) return
+    const job = new AbortController()
+    activeJob.current = job
+    let destinationId: string | undefined
+    let outputName = filename
+    let outputLogs: LogEntry[] | undefined
+    let outcome: ExportStatus = { phase: 'idle' }
+
+    try {
+      if (desktop) {
+        setStatus({ phase: 'choosing' })
+        const choice = await desktop.chooseExportDestination(filename)
+        if (!choice.success) throw new Error(choice.error.message)
+        if (!choice.data) return
+        destinationId = choice.data.id
+        outputName = choice.data.filename
+      }
+      if (job.signal.aborted) return
+      setStatus({ phase: 'exporting', filename: outputName })
+      const output = await prepareExport()
+      if (job.signal.aborted) return
+      outputLogs = output.logs
+      if ('error' in output) throw new Error(output.error)
+      if (desktop && destinationId) {
+        const bytes = new Uint8Array(await output.blob.arrayBuffer())
+        if (job.signal.aborted) return
+        const write = await desktop.writeExportFile(destinationId, bytes)
+        if (!write.success) throw new Error(write.error.message)
+      } else {
+        requestDownload(output.blob, outputName)
+      }
+      outcome = {
+        phase: desktop ? 'saved' : 'downloaded',
+        filename: outputName,
+        logs: outputLogs,
+      }
+    } catch (error) {
+      outcome = {
+        phase: 'error',
+        message: error instanceof Error ? error.message : String(error),
+        logs: outputLogs,
+      }
+    } finally {
+      if (desktop && destinationId) {
+        await desktop.discardExportDestination(destinationId).catch(() => {})
+      }
+      activeJob.current = null
+      if (!job.signal.aborted) setStatus(outcome)
+    }
+  }
 
   return (
     <Modal>
       <Modal.Backdrop
         isOpen={isOpen}
-        onOpenChange={(open) => !open && onClose()}
+        isDismissable={!busy}
+        isKeyboardDismissDisabled={busy}
+        onOpenChange={(open) => {
+          if (!open && !activeJob.current) onClose()
+        }}
       >
         <Modal.Container>
-          <Modal.Dialog className='max-h-[85vh] max-w-lg'>
-            <Modal.CloseTrigger />
-            <Modal.Header>
-              <div className='flex min-w-0 flex-col gap-0.5'>
-                <h3 className='text-base font-semibold text-foreground'>
-                  Export
-                </h3>
-                <p className='truncate text-xs text-muted'>
-                  <span className='text-foreground'>{projectName}</span>
-                  {` · ${kernel}`}
-                  {note && ` · ${note}`}
-                </p>
-              </div>
+          <Modal.Dialog className='max-h-[85vh] max-w-md gap-0 rounded-lg p-0'>
+            <Modal.Header className='border-b border-border bg-default/40 px-4 py-3'>
+              <Modal.Heading className='text-sm font-semibold'>
+                Export CAD file
+              </Modal.Heading>
             </Modal.Header>
 
-            <Modal.Body>
-              <div className='flex flex-col gap-4 py-1'>
-                {description && (
-                  <p className='text-xs leading-relaxed text-muted'>
-                    {description}
-                  </p>
+            <Modal.Body className='m-0 flex flex-col gap-3 px-4 py-3 text-foreground'>
+              <ExportFormatSelect
+                formats={formats}
+                selected={format}
+                disabled={busy}
+                onSelect={(next) => {
+                  onFormatChange(next)
+                  setStatus({ phase: 'idle' })
+                }}
+              />
+              {options?.(busy)}
+
+              <dl className='grid grid-cols-[max-content_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1.5 border-t border-border pt-3 text-xs'>
+                <dt className='text-muted'>Scope</dt>
+                <dd>{scope}</dd>
+                <dt className='text-muted'>File name</dt>
+                <dd className='wrap-anywhere font-mono'>{filename}</dd>
+              </dl>
+
+              <div role='status' className='text-xs empty:sr-only'>
+                {status.phase === 'exporting' && (
+                  <>
+                    Exporting{' '}
+                    <span className='font-mono'>{status.filename}</span>…
+                  </>
                 )}
-                <ExportFormatList
-                  formats={formats}
-                  selected={format}
-                  onSelect={onFormatChange}
-                  isDisabled={isBusy}
-                />
-
-                {options && (
-                  <div className='flex flex-col gap-1.5'>
-                    <div className='text-xs font-medium text-muted'>
-                      {options.title}
-                    </div>
-                    <div className='flex flex-col gap-3 rounded-md border border-border px-3 py-2.5'>
-                      {options.content}
-                    </div>
-                  </div>
+                {status.phase === 'saved' && (
+                  <>
+                    Saved <span className='font-mono'>{status.filename}</span>
+                  </>
                 )}
-
-                <ExportStatusLine
-                  phase={phase}
-                  filename={filename}
-                  size={size}
-                  fileCount={fileCount}
-                  error={error}
-                />
-
-                {(isBusy || logs.length > 0) && <ExportLogPanel logs={logs} />}
+                {status.phase === 'downloaded' && (
+                  <>
+                    Download started:{' '}
+                    <span className='font-mono'>{status.filename}</span>
+                  </>
+                )}
               </div>
+              {status.phase === 'error' && (
+                <div role='alert' className='flex flex-col gap-1 text-xs'>
+                  <p className='font-medium'>Export failed</p>
+                  <pre className='max-h-28 overflow-auto wrap-anywhere whitespace-pre-wrap text-muted'>
+                    {status.message}
+                  </pre>
+                </div>
+              )}
+              {!!logs?.length && (
+                <details className='border-t border-border pt-2 text-xs'>
+                  <summary className='cursor-pointer font-medium'>
+                    Details
+                  </summary>
+                  <div className='mt-2 h-28 overflow-hidden rounded-sm border border-border'>
+                    <Console
+                      logs={logs}
+                      title='Export log'
+                      className='border-t-0'
+                    />
+                  </div>
+                </details>
+              )}
             </Modal.Body>
 
-            <Modal.Footer>
-              <div className='flex w-full flex-wrap items-center gap-x-4 gap-y-2'>
-                <div className='mr-auto flex min-w-0 items-baseline gap-2 text-xs'>
-                  <span className='shrink-0 text-muted'>File</span>
-                  <span className='truncate font-mono text-foreground'>
-                    {filename}
-                  </span>
-                </div>
-                <div className='flex shrink-0 items-center gap-2'>
-                  <Button variant='outline' onPress={onClose}>
-                    {isDone ? 'Close' : 'Cancel'}
-                  </Button>
-                  {phase === 'idle' && (
-                    <Button variant='primary' onPress={onExport}>
-                      Export
-                    </Button>
-                  )}
-                  {phase === 'exporting' && (
-                    <Button variant='primary' isDisabled>
-                      <ExportSpinner />
-                      Exporting…
-                    </Button>
-                  )}
-                  {phase === 'success' && (
-                    <Button variant='primary' onPress={onSave}>
-                      <Icon icon={Download04Icon} size={16} />
-                      Save File
-                    </Button>
-                  )}
-                  {phase === 'error' && (
-                    <Button variant='primary' onPress={onExport}>
-                      Retry
-                    </Button>
-                  )}
-                </div>
-              </div>
+            <Modal.Footer className='mt-0 border-t border-border bg-default/25 px-4 py-2.5'>
+              <Button
+                size='sm'
+                variant='outline'
+                className='rounded-md'
+                isDisabled={busy}
+                onPress={onClose}
+              >
+                {status.phase === 'saved' || status.phase === 'downloaded'
+                  ? 'Close'
+                  : 'Cancel'}
+              </Button>
+              <Button
+                size='sm'
+                variant='primary'
+                className='rounded-md'
+                isDisabled={busy}
+                onPress={() => void saveExport()}
+              >
+                {status.phase === 'exporting'
+                  ? 'Exporting…'
+                  : desktop
+                    ? 'Save As…'
+                    : 'Download'}
+              </Button>
             </Modal.Footer>
           </Modal.Dialog>
         </Modal.Container>

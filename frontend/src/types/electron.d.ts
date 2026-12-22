@@ -74,6 +74,11 @@ export interface ElectronAPI {
     mode: 'file' | 'directory'
     extension?: string
   }) => Promise<Result<{ canceled: boolean; filePaths: string[] }>>
+  chooseExportDestination: (
+    filename: string,
+  ) => Promise<Result<{ id: string; filename: string } | null>>
+  writeExportFile: (id: string, bytes: Uint8Array) => Promise<Result<void>>
+  discardExportDestination: (id: string) => Promise<Result<void>>
   readFile: (filePath: string) => Promise<Result<string>>
   writeFile: (filePath: string, content: string) => Promise<Result<void>>
   mkdir: (dirPath: string) => Promise<Result<void>>

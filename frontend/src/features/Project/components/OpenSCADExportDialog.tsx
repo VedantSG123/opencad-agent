@@ -1,9 +1,8 @@
 import * as React from 'react'
-import { toast } from 'sonner'
 
 import { ExportDialog } from '@/components/cad/export/ExportDialog'
-import type { ExportFormat } from '@/components/cad/export/ExportFormatList'
-import type { ExportPhase } from '@/components/cad/export/ExportStatus'
+import type { ExportOutput } from '@/components/cad/export/ExportDialog'
+import type { ExportFormat } from '@/components/cad/export/ExportFormatSelect'
 import { classifyOpenScadLog, useNodeOpenSCAD } from '@/hooks/useNodeOpenSCAD'
 import type { CompileResult } from '@/kernels/openscad/nodeOpenSCADApi'
 import type { LogEntry } from '@/types'
@@ -12,23 +11,23 @@ import type { Project } from '@/types/project'
 const MESH_FORMATS: ExportFormat[] = [
   {
     id: 'binstl',
-    label: 'Binary STL',
+    label: 'STL (binary)',
     ext: 'stl',
-    description: 'Triangle mesh for slicers. Compact, no colour.',
+    description: 'Compact triangle mesh without colour.',
     group: 'Mesh',
   },
   {
     id: 'asciistl',
-    label: 'ASCII STL',
+    label: 'STL (ASCII)',
     ext: 'stl',
-    description: 'The same mesh as plain text. Several times larger.',
+    description: 'Triangle mesh stored as plain text.',
     group: 'Mesh',
   },
   {
     id: '3mf',
     label: '3MF',
     ext: '3mf',
-    description: 'Mesh with units and colour. Preferred by modern slicers.',
+    description: 'Mesh with units and colour.',
     group: 'Mesh',
   },
   {
@@ -42,14 +41,14 @@ const MESH_FORMATS: ExportFormat[] = [
     id: 'off',
     label: 'OFF',
     ext: 'off',
-    description: 'Plain vertex and face lists, for mesh tools.',
+    description: 'Plain-text vertices and faces.',
     group: 'Mesh',
   },
   {
     id: 'csg',
     label: 'CSG',
     ext: 'csg',
-    description: 'The evaluated CSG tree, readable by OpenSCAD.',
+    description: 'Evaluated construction tree for OpenSCAD.',
     group: 'Source',
   },
 ]
@@ -59,14 +58,14 @@ const DRAWING_FORMATS: ExportFormat[] = [
     id: 'svg',
     label: 'SVG',
     ext: 'svg',
-    description: 'Vector drawing for the web and illustration tools.',
+    description: 'Scalable vector drawing.',
     group: 'Drawing',
   },
   {
     id: 'dxf',
     label: 'DXF',
     ext: 'dxf',
-    description: 'For laser cutters, CNC routers and 2D CAD.',
+    description: 'Drawing exchange for 2D CAD and fabrication.',
     group: 'Drawing',
   },
   {
@@ -77,11 +76,6 @@ const DRAWING_FORMATS: ExportFormat[] = [
     group: 'Drawing',
   },
 ]
-
-/** The file extension for an OpenSCAD export format id. */
-function extensionOf(format: string) {
-  return format === 'binstl' || format === 'asciistl' ? 'stl' : format
-}
 
 interface OpenSCADExportDialogProps {
   isOpen: boolean
@@ -100,135 +94,56 @@ export function OpenSCADExportDialog({
   mainFilePath,
   mainFileContent,
 }: OpenSCADExportDialogProps) {
-  const is2DDrawing = React.useMemo(() => {
-    return result?.format === 'svg'
-  }, [result])
-
-  const [format, setFormat] = React.useState<string>(
-    is2DDrawing ? 'svg' : 'binstl',
-  )
-  const [status, setStatus] = React.useState<ExportPhase>('idle')
-  const [errorMessage, setErrorMessage] = React.useState<string>('')
-  const [logs, setLogs] = React.useState<LogEntry[]>([])
-  const [exportedBlob, setExportedBlob] = React.useState<Blob | null>(null)
-
-  const store = useNodeOpenSCAD((state) => state)
+  const is2DDrawing = result?.format === 'svg'
+  const formats = is2DDrawing ? DRAWING_FORMATS : MESH_FORMATS
+  const [selection, setFormat] = React.useState(is2DDrawing ? 'svg' : 'binstl')
+  const format = formats.find((item) => item.id === selection) ?? formats[0]
+  const exportModel = useNodeOpenSCAD((state) => state.export)
 
   const baseProjectName =
     project.name.replace(/[^a-zA-Z0-9-_]/g, '_') || 'model'
-  const filename = `${baseProjectName}.${extensionOf(format)}`
+  const filename = `${baseProjectName}.${format.ext}`
 
-  const handleFormatChange = (id: string) => {
-    setFormat(id)
-    setStatus('idle')
-    setErrorMessage('')
-    setLogs([])
-    setExportedBlob(null)
-  }
-
-  const handleStartExport = async () => {
+  async function prepareExport(): Promise<ExportOutput> {
     if (!mainFilePath || !mainFileContent) {
-      toast.error('No source file active to export.')
-      return
+      return { error: 'No source file active to export.' }
     }
 
-    setStatus('exporting')
-    setErrorMessage('')
-    setLogs([])
-    setExportedBlob(null)
-
-    try {
-      const exportRes = await store.export(
-        { path: mainFilePath, code: mainFileContent },
-        format,
-        project.directory,
-      )
-
-      const exportLogs: LogEntry[] = []
-      const now = Date.now()
-      let index = 0
-
-      if (exportRes?.stdout) {
-        exportRes.stdout.forEach((text) => {
-          text
-            .split('\n')
-            .map((line) => line.trim())
-            .filter(Boolean)
-            .forEach((line) => {
-              exportLogs.push({
-                type: 'log',
-                text: line,
-                timestamp: now + index++,
-              })
-            })
-        })
-      }
-
-      if (exportRes?.stderr) {
-        exportRes.stderr.forEach((text) => {
-          text
-            .split('\n')
-            .map((line) => line.trim())
-            .filter(Boolean)
-            .forEach((line) => {
-              exportLogs.push(classifyOpenScadLog(line, now + index++))
-            })
-        })
-      }
-
-      setLogs(exportLogs)
-
-      if (!exportRes || exportRes.error) {
-        setStatus('error')
-        setErrorMessage(
-          exportRes?.stderr.join('\n') ||
-            'An unknown error occurred during OpenSCAD export.',
-        )
-      } else {
-        setExportedBlob(exportRes.blob)
-        setStatus('success')
-      }
-    } catch (err) {
-      setStatus('error')
-      setErrorMessage(err instanceof Error ? err.message : String(err))
+    const result = await exportModel(
+      { path: mainFilePath, code: mainFileContent },
+      format.id,
+      project.directory,
+    )
+    if (!result) return { error: 'OpenSCAD did not produce an export file.' }
+    const now = Date.now()
+    const logs: LogEntry[] = result.stdout
+      .flatMap((text) => text.split('\n'))
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((text, index) => ({ type: 'log', text, timestamp: now + index }))
+    for (const line of result.stderr.flatMap((text) => text.split('\n'))) {
+      if (line.trim())
+        logs.push(classifyOpenScadLog(line.trim(), now + logs.length))
     }
-  }
-
-  const handleSaveToDevice = () => {
-    if (!exportedBlob) return
-
-    try {
-      const url = URL.createObjectURL(exportedBlob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = filename
-      document.body.appendChild(a)
-      a.click()
-      document.body.removeChild(a)
-      URL.revokeObjectURL(url)
-      toast.success(`Saved ${filename}`)
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err)
-      toast.error(`Failed to save file: ${msg}`)
-    }
+    return result.blob
+      ? { blob: result.blob, logs }
+      : { error: 'OpenSCAD did not produce an export file.', logs }
   }
 
   return (
     <ExportDialog
       isOpen={isOpen}
       onClose={onClose}
-      projectName={project.name}
-      kernel='OpenSCAD'
-      formats={is2DDrawing ? DRAWING_FORMATS : MESH_FORMATS}
-      format={format}
-      onFormatChange={handleFormatChange}
+      formats={formats}
+      format={format.id}
+      onFormatChange={setFormat}
+      scope={
+        is2DDrawing
+          ? '2D drawing from current source and parameters'
+          : 'Model from current source and parameters'
+      }
       filename={filename}
-      phase={status}
-      size={exportedBlob?.size}
-      error={errorMessage}
-      logs={logs}
-      onExport={() => void handleStartExport()}
-      onSave={handleSaveToDevice}
+      prepareExport={prepareExport}
     />
   )
 }

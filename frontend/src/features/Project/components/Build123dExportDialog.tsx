@@ -5,11 +5,10 @@ import {
   BUILD123D_EXPORT_FORMATS,
   parseBuild123dExportResult,
 } from 'shared/build123d'
-import { toast } from 'sonner'
 
 import { ExportDialog } from '@/components/cad/export/ExportDialog'
-import type { ExportFormat } from '@/components/cad/export/ExportFormatList'
-import type { ExportPhase } from '@/components/cad/export/ExportStatus'
+import type { ExportOutput } from '@/components/cad/export/ExportDialog'
+import type { ExportFormat } from '@/components/cad/export/ExportFormatSelect'
 import { useBuild123d } from '@/hooks/useBuild123d'
 import { kernelFilesStore } from '@/hooks/useKernelFiles'
 import { joinPaths } from '@/lib/utils'
@@ -21,52 +20,50 @@ const FORMATS: ExportFormat[] = [
     id: 'step',
     label: 'STEP',
     ext: 'step',
-    description:
-      'Exact B-rep geometry with colours and the assembly tree. For machining or another CAD package.',
+    description: 'Exact solids with colours and assembly structure.',
     group: 'Solid',
   },
   {
     id: 'stl',
-    label: 'Binary STL',
+    label: 'STL (binary)',
     ext: 'stl',
-    description: 'Triangle mesh for slicers. Compact, no colour.',
+    description: 'Compact triangle mesh without colour.',
     group: 'Mesh',
   },
   {
     id: 'stl-ascii',
-    label: 'ASCII STL',
+    label: 'STL (ASCII)',
     ext: 'stl',
-    description: 'The same mesh as plain text. Several times larger.',
+    description: 'Triangle mesh stored as plain text.',
     group: 'Mesh',
   },
   {
     id: '3mf',
     label: '3MF',
     ext: '3mf',
-    description: 'Mesh with units, colour and materials. Far smaller than STL.',
+    description: 'Mesh with units, colour and materials.',
     group: 'Mesh',
   },
   {
     id: 'glb',
     label: 'glTF binary',
     ext: 'glb',
-    description: 'For the web, AR and preview tools. Includes UV coordinates.',
+    description: '3D scene for viewers and rendering tools.',
     group: 'Scene',
   },
 ]
 
-/** The script's own output, as log lines with a level the panel can colour. */
 function toLogs(output: string, start: number): LogEntry[] {
   return output
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter(Boolean)
-    .map((text, index) => ({
+    .map<LogEntry>((text, index) => ({
       type: /^(error|traceback)/i.test(text)
-        ? ('error' as const)
+        ? 'error'
         : /^warn/i.test(text)
-          ? ('warn' as const)
-          : ('log' as const),
+          ? 'warn'
+          : 'log',
       text,
       timestamp: start + index,
     }))
@@ -84,19 +81,10 @@ export function Build123dExportDialog({
   project,
 }: Build123dExportDialogProps) {
   const [format, setFormat] = React.useState<Build123dExportFormat>('step')
-  const [status, setStatus] = React.useState<ExportPhase>('idle')
-  const [errorMessage, setErrorMessage] = React.useState('')
-  const [logs, setLogs] = React.useState<LogEntry[]>([])
-  const [exported, setExported] = React.useState<Blob | null>(null)
   const sessionId = useBuild123d((state) => state.sessionId)
   const activeRun = React.useRef<string | null>(null)
 
   React.useEffect(() => {
-    if (!isOpen) return
-    setStatus('idle')
-    setErrorMessage('')
-    setLogs([])
-    setExported(null)
     return () => {
       const runId = activeRun.current
       activeRun.current = null
@@ -106,37 +94,20 @@ export function Build123dExportDialog({
           .catch(() => {})
       }
     }
-  }, [isOpen, sessionId])
+  }, [sessionId])
 
   const extension = BUILD123D_EXPORT_EXTENSIONS[format]
   const filename = `${project.name.replace(/[^a-zA-Z0-9-_]/g, '_') || 'model'}.${extension}`
 
-  const handleFormatChange = (id: string) => {
+  function handleFormatChange(id: string) {
     const selected = BUILD123D_EXPORT_FORMATS.find((format) => format === id)
-    if (!selected) return
-    setFormat(selected)
-    setStatus('idle')
-    setErrorMessage('')
-    setLogs([])
-    setExported(null)
+    if (selected) setFormat(selected)
   }
 
-  const fail = (message: string, lines: LogEntry[] = []) => {
-    setStatus('error')
-    setErrorMessage(message)
-    setLogs((previous) => [...previous, ...lines])
-  }
-
-  const handleStartExport = async () => {
+  async function prepareExport(): Promise<ExportOutput> {
     if (!project.file) {
-      toast.error('No main file set for this project.')
-      return
+      return { error: 'No main file set for this project.' }
     }
-
-    setStatus('exporting')
-    setErrorMessage('')
-    setLogs([])
-    setExported(null)
 
     const runId = crypto.randomUUID()
     activeRun.current = runId
@@ -159,15 +130,11 @@ export function Build123dExportDialog({
         format,
       })
 
-      if (activeRun.current !== runId) return
-
       if (!response) {
-        fail('Exporting needs the desktop app.')
-        return
+        return { error: 'Exporting needs the desktop app.' }
       }
       if (!response.success) {
-        fail(response.error.message)
-        return
+        return { error: response.error.message }
       }
 
       const result = parseBuild123dExportResult(response.data)
@@ -175,68 +142,34 @@ export function Build123dExportDialog({
       const scriptLogs = toLogs(result.logs, now)
 
       if (!result.ok) {
-        setLogs(scriptLogs)
-        fail(result.error, toLogs(result.error, now + scriptLogs.length))
-        return
+        return { error: result.error, logs: scriptLogs }
       }
       if (result.extension !== extension) {
-        fail(`The exporter returned a ${result.extension} file for ${format}.`)
-        return
+        return {
+          error: `The exporter returned a ${result.extension} file for ${format}.`,
+          logs: scriptLogs,
+        }
       }
 
-      setLogs([
-        ...scriptLogs,
-        {
-          type: 'info',
-          text: `Wrote ${result.data.length.toLocaleString()} bytes of ${extension} in ${result.duration}s`,
-          timestamp: now + scriptLogs.length,
-        },
-      ])
-      setExported(new Blob([result.data]))
-      setStatus('success')
-    } catch (error) {
-      if (activeRun.current === runId) {
-        fail(error instanceof Error ? error.message : String(error))
+      return {
+        blob: new Blob([result.data]),
+        logs: scriptLogs,
       }
     } finally {
       if (activeRun.current === runId) activeRun.current = null
     }
   }
 
-  const handleSaveToDevice = () => {
-    if (!exported) {
-      return
-    }
-
-    const url = URL.createObjectURL(exported)
-    const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download = filename
-    document.body.appendChild(anchor)
-    anchor.click()
-    document.body.removeChild(anchor)
-    URL.revokeObjectURL(url)
-    toast.success(`Saved ${filename}`)
-  }
-
   return (
     <ExportDialog
       isOpen={isOpen}
       onClose={onClose}
-      projectName={project.name}
-      kernel='build123d'
-      note='reruns current source'
-      description='Runs the current script with unsaved edits and exports all parts, including hidden parts. Random or time-dependent models may differ from the preview.'
       formats={FORMATS}
       format={format}
       onFormatChange={handleFormatChange}
+      scope='Reruns the current script with unsaved edits and includes hidden parts. The result can differ from the preview.'
       filename={filename}
-      phase={status}
-      size={exported?.size}
-      error={errorMessage}
-      logs={logs}
-      onExport={() => void handleStartExport()}
-      onSave={handleSaveToDevice}
+      prepareExport={prepareExport}
     />
   )
 }

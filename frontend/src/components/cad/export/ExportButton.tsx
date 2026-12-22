@@ -14,12 +14,12 @@ export function ExportButton({ onPress }: { onPress: () => void }) {
     <Button
       onPress={onPress}
       size='sm'
-      className='pointer-events-auto rounded-lg'
-      variant='primary'
+      className='pointer-events-auto rounded-lg bg-background/85 backdrop-blur-sm'
+      variant='outline'
       aria-label='Export CAD model'
     >
       <Icon icon={Download01Icon} size={14} />
-      <span>Export</span>
+      <span>Export…</span>
     </Button>
   )
 }
