@@ -88,7 +88,7 @@ each message.
   picked it, in world coordinates and millimetres. It may have been rebuilt
   since.
 - "Made by" gives the file and line of the call that created the selection,
-  such as the Box or Cylinder whose size sets it. "Last changed by", when
+  such as the box or cylinder call whose size sets it. "Last changed by", when
   present, gives the call that last cut, filleted or otherwise changed it in
   that build. A size is usually set where the feature was made, and a
   rounding or trim where it was changed.
