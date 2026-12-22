@@ -1,5 +1,5 @@
 import { Button } from '@heroui/react'
-import { Download04Icon } from '@hugeicons/core-free-icons'
+import { Download01Icon } from '@hugeicons/core-free-icons'
 
 import { Icon } from '@/components/icons/HugeIcon'
 
@@ -18,7 +18,7 @@ export function ExportButton({ onPress }: { onPress: () => void }) {
       variant='primary'
       aria-label='Export CAD model'
     >
-      <Icon icon={Download04Icon} size={14} />
+      <Icon icon={Download01Icon} size={14} />
       <span>Export</span>
     </Button>
   )

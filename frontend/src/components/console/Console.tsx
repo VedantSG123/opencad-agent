@@ -1,10 +1,12 @@
-import { Tooltip } from '@heroui/react'
-import { CleanIcon, TerminalIcon } from '@hugeicons/core-free-icons'
+import { Button, Tooltip } from '@heroui/react'
+import {
+  ArrowDown01Icon,
+  CleanIcon,
+  TerminalIcon,
+} from '@hugeicons/core-free-icons'
 import * as React from 'react'
 
-import { TitlebarIconButton } from '@/components/custom/TitlebarIconButton'
 import { Icon } from '@/components/icons/HugeIcon'
-import { XIcon } from '@/components/icons/XIcon'
 import { cn } from '@/lib/utils'
 import type { LogEntry } from '@/types'
 
@@ -12,23 +14,19 @@ interface ConsoleProps {
   logs: LogEntry[]
   title?: string
   emptyMessage?: string
-  /** Omit to hide the clear button — a log nobody owns cannot be cleared. */
   onClear?: () => void
-  /** Omit to hide the close button, for a console that is not collapsible. */
   onClose?: () => void
   closeLabel?: string
   className?: string
 }
 
-/**
- * A scrolling log view. Presentational only: whoever owns the logs decides what
- * clearing and closing mean, and the auto-scroll is the one behaviour here
- * because it belongs to the scroll container rather than to any caller.
- */
+const consoleButtonClass =
+  'size-6 min-w-0 rounded-sm p-0 text-foreground/65 hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-focus'
+
 export function Console({
   logs,
   title = 'Execution Console',
-  emptyMessage = 'No logs yet. Any output logs will appear here.',
+  emptyMessage = 'No output yet.',
   onClear,
   onClose,
   closeLabel = 'Minimize console',
@@ -43,30 +41,37 @@ export function Console({
   }, [logs])
 
   return (
-    <div
+    <section
+      aria-label={title}
       className={cn(
-        'flex flex-col h-full bg-background text-foreground border-t border-border select-text font-sans overflow-hidden',
+        'flex h-full min-w-0 flex-col overflow-hidden border-t border-border bg-background font-sans text-foreground select-text',
         className,
       )}
     >
-      <div className='flex items-center justify-between px-3 py-1 bg-background-secondary border-b shadow-sm shrink-0 select-none h-8'>
-        <div className='flex items-center gap-1.5 text-xs font-semibold text-foreground/60'>
-          <Icon icon={TerminalIcon} size={14} className='text-accent' />
-          <span>{title}</span>
-          {logs.length > 0 && (
-            <span className='inline-flex h-2 w-2 rounded-full bg-blue-500 animate-pulse' />
-          )}
+      <div className='flex h-8 shrink-0 items-center justify-between gap-2 border-b border-border bg-default/45 px-2.5 select-none'>
+        <div className='flex min-w-0 items-center gap-2 text-xs font-medium'>
+          <Icon
+            icon={TerminalIcon}
+            size={14}
+            className='shrink-0 text-foreground/65'
+            aria-hidden
+          />
+          <span className='truncate'>{title}</span>
         </div>
-        <div className='flex items-center gap-1'>
+        <div className='flex shrink-0 items-center gap-1'>
           {onClear && (
             <Tooltip>
-              <TitlebarIconButton
+              <Button
+                isIconOnly
+                size='sm'
+                variant='ghost'
+                className={consoleButtonClass}
                 onPress={onClear}
                 aria-label='Clear console'
                 isDisabled={logs.length === 0}
               >
-                <Icon icon={CleanIcon} size={14} />
-              </TitlebarIconButton>
+                <Icon icon={CleanIcon} size={14} aria-hidden />
+              </Button>
               <Tooltip.Content>
                 <p>Clear console</p>
               </Tooltip.Content>
@@ -74,9 +79,16 @@ export function Console({
           )}
           {onClose && (
             <Tooltip>
-              <TitlebarIconButton onPress={onClose} aria-label={closeLabel}>
-                <XIcon size={14} />
-              </TitlebarIconButton>
+              <Button
+                isIconOnly
+                size='sm'
+                variant='ghost'
+                className={consoleButtonClass}
+                onPress={onClose}
+                aria-label={closeLabel}
+              >
+                <Icon icon={ArrowDown01Icon} size={14} aria-hidden />
+              </Button>
               <Tooltip.Content>
                 <p>{closeLabel}</p>
               </Tooltip.Content>
@@ -86,39 +98,39 @@ export function Console({
       </div>
 
       <div ref={scrollRef} className='flex-1 min-h-0 overflow-y-auto'>
-        <div className='p-3 font-mono text-xs leading-relaxed space-y-1.5 h-full'>
-          {logs.length === 0 ? (
-            <div className='h-full flex items-center justify-center font-mono text-foreground/60 select-none'>
-              {emptyMessage}
-            </div>
-          ) : (
-            logs.map((log, index) => {
-              const isError = log.type === 'error'
-              const isWarn = log.type === 'warn'
-              const isInfo = log.type === 'info'
-
-              return (
-                <div
-                  key={log.timestamp + '-' + index}
+        {logs.length === 0 ? (
+          <p className='px-2.5 py-2 text-xs text-foreground/65'>
+            {emptyMessage}
+          </p>
+        ) : (
+          <ol className='grid grid-cols-[auto_auto_minmax(0,1fr)] divide-y divide-border/60 font-mono text-xs leading-4'>
+            {logs.map((log, index) => (
+              <li
+                key={log.timestamp + '-' + index}
+                className='col-span-full grid grid-cols-subgrid items-baseline gap-x-2.5 px-2.5 py-1'
+              >
+                <span className='text-[11px] whitespace-nowrap text-foreground/65 select-none'>
+                  {new Date(log.timestamp).toLocaleTimeString()}
+                </span>
+                <span
                   className={cn(
-                    'px-2 py-1 rounded-sm whitespace-pre-wrap break-all border-l-2 border-transparent animate-in fade-in duration-200 slide-in-from-bottom-1',
-                    isError && 'bg-danger/10 text-danger border-danger',
-                    isWarn &&
-                      'bg-warning/10 text-warning dark:text-warning border-warning/80',
-                    isInfo && 'text-accent',
-                    !isError && !isWarn && !isInfo && 'text-foreground',
+                    'text-[11px] font-medium text-foreground/65 uppercase select-none',
+                    log.type === 'warn' &&
+                      'text-[color:color-mix(in_oklab,var(--warning)_55%,var(--foreground))]',
+                    log.type === 'error' &&
+                      'text-[color:color-mix(in_oklab,var(--danger)_60%,var(--foreground))]',
                   )}
                 >
-                  <span className='text-foreground/60 mr-2 select-none'>
-                    [{new Date(log.timestamp).toLocaleTimeString()}]
-                  </span>
+                  {log.type}
+                </span>
+                <span className='wrap-anywhere whitespace-pre-wrap'>
                   {log.text}
-                </div>
-              )
-            })
-          )}
-        </div>
+                </span>
+              </li>
+            ))}
+          </ol>
+        )}
       </div>
-    </div>
+    </section>
   )
 }
