@@ -1,162 +1,205 @@
-import { Button, ScrollShadow, Skeleton } from '@heroui/react'
-import { Alert02Icon, Refresh01Icon } from '@hugeicons/core-free-icons'
-import { useMemo, useState } from 'react'
+import { Button, Input } from '@heroui/react'
+import { Search01Icon } from '@hugeicons/core-free-icons'
+import { useId, useState } from 'react'
+import { toast } from 'sonner'
 
 import { Icon } from '@/components/icons/HugeIcon'
-import { useAuthenticatedProviders, useProviders } from '@/hooks/useProviders'
-import { cn } from '@/lib/utils'
+import { extractErrorMessage } from '@/hooks/useProjects'
+import {
+  useAuthenticatedProviders,
+  useDisconnectProvider,
+  useInvalidateProviders,
+  useProviders,
+} from '@/hooks/useProviders'
+import type { AuthenticatedStatus } from '@/types/provider'
 
-import { AvailableProvidersSection } from './AvailableProvidersSection'
-import { ConnectedProvidersSection } from './ConnectedProvidersSection'
 import { ConnectProviderView } from './ConnectProviderView'
+import { ProviderLogo } from './ProviderLogo'
 
-interface ProvidersPanelProps {
-  className?: string
+function connectionLabel(status: AuthenticatedStatus[string] | undefined) {
+  if (!status?.authenticated) return 'Not connected'
+  if (status.method === 'api_key') return 'API key'
+  if (status.method === 'oauth') return 'Signed in'
+  return 'Connected'
 }
 
-function ProviderRowSkeleton() {
-  return (
-    <div className='flex items-center justify-between gap-3 rounded-xl border border-border px-3 py-2'>
-      <div className='flex items-center gap-2.5'>
-        <Skeleton className='h-4 w-4 rounded-full' />
-        <Skeleton className='h-4 w-28 rounded' />
-      </div>
-      <Skeleton className='h-8 w-24 rounded-lg' />
-    </div>
-  )
-}
-
-export function ProvidersPanel({ className }: ProvidersPanelProps) {
-  const {
-    data: providers,
-    isLoading: isLoadingProviders,
-    isError: isProvidersError,
-    refetch: refetchProviders,
-  } = useProviders()
-  const {
-    data: authStatus,
-    isLoading: isLoadingAuth,
-    isError: isAuthError,
-    refetch: refetchAuth,
-  } = useAuthenticatedProviders()
-
+export function ProvidersPanel() {
+  const providers = useProviders()
+  const authentication = useAuthenticatedProviders()
+  const { mutateAsync: disconnectProvider } = useDisconnectProvider()
+  const { invalidateProviders } = useInvalidateProviders()
+  const [query, setQuery] = useState('')
   const [activeProviderId, setActiveProviderId] = useState<string | null>(null)
-
-  const connectedIds = useMemo(
-    () =>
-      new Set(
-        Object.entries(authStatus ?? {})
-          .filter(([, status]) => status.authenticated)
-          .map(([id]) => id),
-      ),
-    [authStatus],
-  )
-
-  const connectedProviders = useMemo(
-    () => Object.values(providers ?? {}).filter((p) => connectedIds.has(p.id)),
-    [providers, connectedIds],
-  )
-
-  const availableProviders = useMemo(
-    () => Object.values(providers ?? {}).filter((p) => !connectedIds.has(p.id)),
-    [providers, connectedIds],
-  )
-
-  const isLoading = isLoadingProviders || isLoadingAuth
-  const isError = isProvidersError || isAuthError
+  const [returnFocusId, setReturnFocusId] = useState<string | null>(null)
+  const [disconnectingId, setDisconnectingId] = useState<string | null>(null)
+  const headingId = useId()
 
   const activeProvider = activeProviderId
-    ? (providers?.[activeProviderId] ?? null)
-    : null
+    ? providers.data?.[activeProviderId]
+    : undefined
 
-  if (isError) {
-    return (
-      <div
-        className={cn(
-          'flex flex-col items-center justify-center gap-3 py-10 text-center',
-          className,
-        )}
-      >
-        <Icon icon={Alert02Icon} size={32} className='text-danger' />
-        <div>
-          <p className='font-semibold'>Failed to load providers</p>
-          <p className='text-sm text-muted-foreground mt-1'>
-            Check that the backend server is running.
-          </p>
-        </div>
-        <Button
-          variant='outline'
-          size='sm'
-          onPress={() => {
-            void refetchProviders()
-            void refetchAuth()
-          }}
-        >
-          <Icon icon={Refresh01Icon} size={16} />
-          Retry
-        </Button>
-      </div>
-    )
-  }
-
-  if (isLoading) {
-    return (
-      <div className={cn('flex flex-col gap-6 h-full', className)}>
-        <div className='flex flex-col gap-1'>
-          <h3 className='text-base font-semibold text-foreground'>Providers</h3>
-          <p className='text-sm text-muted-foreground'>
-            Connect an AI provider to use its models.
-          </p>
-        </div>
-
-        <div className='flex-1 min-h-0 flex flex-col gap-6 px-8 -mx-6'>
-          <div className='flex flex-col gap-2'>
-            <Skeleton className='h-4 w-20 rounded' />
-            <div className='flex flex-col gap-1.5'>
-              <ProviderRowSkeleton />
-            </div>
-          </div>
-
-          <div className='flex flex-col gap-2'>
-            <Skeleton className='h-4 w-20 rounded' />
-            <Skeleton className='h-9 w-full rounded-lg' />
-            <div className='flex flex-col gap-1.5'>
-              <ProviderRowSkeleton />
-              <ProviderRowSkeleton />
-              <ProviderRowSkeleton />
-            </div>
-          </div>
-        </div>
-      </div>
-    )
+  async function handleDisconnect(id: string) {
+    setDisconnectingId(id)
+    try {
+      await disconnectProvider(id)
+      await invalidateProviders()
+      toast.success('Provider disconnected')
+    } catch (error) {
+      toast.error(extractErrorMessage(error, 'Failed to disconnect provider'))
+    } finally {
+      setDisconnectingId(null)
+    }
   }
 
   if (activeProvider) {
     return (
       <ConnectProviderView
         provider={activeProvider}
-        className={className}
-        onBack={() => setActiveProviderId(null)}
+        onBack={() => {
+          setReturnFocusId(activeProvider.id)
+          setActiveProviderId((current) =>
+            current === activeProvider.id ? null : current,
+          )
+        }}
       />
     )
   }
 
+  const filter = query.trim().toLowerCase()
+  const rows = Object.values(providers.data ?? {})
+    .filter((provider) => provider.name.toLowerCase().includes(filter))
+    .sort((left, right) => left.name.localeCompare(right.name))
+  const loading = providers.isLoading || authentication.isLoading
+  const error = providers.isError || authentication.isError
+
   return (
-    <div className={cn('flex flex-col gap-6 h-full', className)}>
-      <div className='flex flex-col gap-1'>
-        <h3 className='text-base font-semibold text-foreground'>Providers</h3>
-        <p className='text-sm text-muted-foreground'>
-          Connect an AI provider to use its models.
-        </p>
+    <section
+      aria-labelledby={headingId}
+      className='flex min-w-0 flex-col gap-3'
+    >
+      <div className='flex flex-wrap items-center justify-between gap-2'>
+        <h3 id={headingId} className='text-sm font-semibold'>
+          Providers
+        </h3>
+        {!loading && !error && (
+          <div className='relative max-w-full'>
+            <Icon
+              icon={Search01Icon}
+              size={14}
+              className='pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-muted'
+              aria-hidden
+            />
+            <Input
+              aria-label='Search providers'
+              placeholder='Search providers'
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              className='h-8 w-44 max-w-full rounded-md border border-border bg-background pl-7 text-sm shadow-none'
+            />
+          </div>
+        )}
       </div>
 
-      <ScrollShadow className='flex-1 min-h-0 overflow-y-auto px-8 -mx-6 flex flex-col gap-6'>
-        <ConnectedProvidersSection providers={connectedProviders} />
-        <AvailableProvidersSection
-          providers={availableProviders}
-          onConnect={setActiveProviderId}
-        />
-      </ScrollShadow>
-    </div>
+      {error ? (
+        <div className='flex items-center justify-between gap-3 border-t border-border py-2'>
+          <p role='alert' className='text-sm'>
+            Could not load providers.
+          </p>
+          <Button
+            variant='outline'
+            size='sm'
+            className='rounded-md'
+            onPress={() => {
+              void providers.refetch()
+              void authentication.refetch()
+            }}
+          >
+            Retry
+          </Button>
+        </div>
+      ) : loading ? (
+        <p
+          role='status'
+          className='border-t border-border py-2 text-xs text-muted'
+        >
+          Loading providers…
+        </p>
+      ) : rows.length === 0 ? (
+        <p
+          role='status'
+          className='border-t border-border py-2 text-xs text-muted'
+        >
+          {filter ? 'No matching providers.' : 'No providers available.'}
+        </p>
+      ) : (
+        <table
+          aria-label='Provider connections'
+          className='w-full table-fixed border-collapse text-left text-sm'
+        >
+          <colgroup>
+            <col />
+            <col className='w-24 sm:w-32' />
+            <col className='w-26 sm:w-28' />
+          </colgroup>
+          <thead className='border-y border-border bg-default/40 text-xs text-muted'>
+            <tr>
+              <th scope='col' className='px-2 py-1.5 font-medium'>
+                Provider
+              </th>
+              <th scope='col' className='px-1 py-1.5 font-medium'>
+                Connection
+              </th>
+              <th scope='col'>
+                <span className='sr-only'>Action</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody className='divide-y divide-border'>
+            {rows.map((provider) => {
+              const status = authentication.data?.[provider.id]
+              const connected = !!status?.authenticated
+              const disconnecting = disconnectingId === provider.id
+
+              return (
+                <tr key={provider.id}>
+                  <th scope='row' className='py-1 pr-1 pl-2 font-medium'>
+                    <span className='flex min-w-0 items-center gap-2'>
+                      <ProviderLogo providerId={provider.id} size={14} />
+                      <span className='wrap-anywhere'>{provider.name}</span>
+                    </span>
+                  </th>
+                  <td className='px-1 py-1'>
+                    <span className={connected ? 'font-medium' : 'text-muted'}>
+                      {connectionLabel(status)}
+                    </span>
+                  </td>
+                  <td className='py-1 pr-2'>
+                    <Button
+                      autoFocus={returnFocusId === provider.id}
+                      variant={connected ? 'danger-soft' : 'outline'}
+                      size='sm'
+                      className='h-7 w-full rounded-md px-2'
+                      aria-label={`${connected ? 'Disconnect' : 'Connect'} ${provider.name}`}
+                      isDisabled={connected && disconnectingId !== null}
+                      isPending={disconnecting}
+                      onPress={() => {
+                        if (connected) {
+                          void handleDisconnect(provider.id)
+                        } else {
+                          setReturnFocusId(null)
+                          setActiveProviderId(provider.id)
+                        }
+                      }}
+                    >
+                      {connected ? 'Disconnect' : 'Connect'}
+                    </Button>
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      )}
+    </section>
   )
 }

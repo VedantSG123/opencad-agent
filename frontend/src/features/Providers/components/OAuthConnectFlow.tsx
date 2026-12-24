@@ -1,9 +1,7 @@
 import { Button } from '@heroui/react'
-import { Alert02Icon } from '@hugeicons/core-free-icons'
 import { useState } from 'react'
 import { toast } from 'sonner'
 
-import { Icon } from '@/components/icons/HugeIcon'
 import { extractErrorMessage } from '@/hooks/useProjects'
 import {
   useAuthorizeOAuth,
@@ -69,17 +67,17 @@ export function OAuthConnectFlow({ provider, onDone }: OAuthConnectFlowProps) {
   }
 
   return (
-    <div className='flex flex-col gap-4'>
-      <p className='text-sm text-muted-foreground'>
-        {provider.oauth?.description}
-      </p>
+    <div className='flex flex-col gap-3 border-t border-border pt-3'>
+      <p className='text-sm text-muted'>{provider.oauth?.description}</p>
 
       {state === 'idle' && (
         <Button
-          className='bg-primary text-white self-start'
+          className='self-start rounded-md'
+          size='sm'
+          variant='primary'
           onPress={() => void handleSignIn()}
         >
-          Sign In
+          Sign in…
         </Button>
       )}
 
@@ -112,8 +110,7 @@ export function OAuthConnectFlow({ provider, onDone }: OAuthConnectFlowProps) {
 
       {state === 'error' && (
         <div className='flex flex-col gap-3'>
-          <div className='flex items-start gap-2 rounded-xl border border-danger/40 bg-danger/10 px-3 py-2.5 text-sm text-danger'>
-            <Icon icon={Alert02Icon} size={16} className='shrink-0 mt-0.5' />
+          <div role='alert' className='border-l-2 border-danger pl-2 text-sm'>
             <p>{errorMessage}</p>
           </div>
           <Button

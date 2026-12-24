@@ -1,51 +1,40 @@
-import { Label, Tabs } from '@heroui/react'
-import { ComputerIcon, Moon02Icon, Sun03Icon } from '@hugeicons/core-free-icons'
 import type { ThemeSetting } from 'shared'
 
-import { Icon } from '@/components/icons/HugeIcon'
+import { FieldSelect } from '@/components/custom/FieldSelect'
 import { useTheme } from '@/contexts/theme-context'
+
+const THEME_OPTIONS = [
+  { id: 'system', label: 'System' },
+  { id: 'light', label: 'Light' },
+  { id: 'dark', label: 'Dark' },
+] as const satisfies { id: ThemeSetting; label: string }[]
 
 export function AppearanceSettings() {
   const { theme, setTheme } = useTheme()
 
   return (
-    <div className='flex flex-col gap-6'>
-      <div className='flex flex-col gap-1'>
-        <h3 className='text-base font-semibold text-foreground'>Appearance</h3>
-        <p className='text-sm text-muted-foreground'>
-          Customize how OpenCAD Agent looks on your device.
-        </p>
-      </div>
-
-      <div className='flex flex-col gap-2'>
-        <Label className='text-sm font-medium'>Theme</Label>
-        <Tabs
-          selectedKey={theme}
-          onSelectionChange={(key) => setTheme(key as ThemeSetting)}
-          className='w-full max-w-sm'
+    <div className='flex flex-col gap-3'>
+      <h3 className='text-sm font-semibold'>Appearance</h3>
+      <div className='grid grid-cols-[minmax(0,1fr)_minmax(6rem,10rem)] items-center gap-3 border-t border-border py-3 text-sm'>
+        <label htmlFor='settings-theme' className='font-medium'>
+          Theme
+        </label>
+        <FieldSelect
+          id='settings-theme'
+          value={theme}
+          onChange={(event) => {
+            const selection = THEME_OPTIONS.find(
+              (option) => option.id === event.target.value,
+            )
+            if (selection) setTheme(selection.id)
+          }}
         >
-          <Tabs.ListContainer>
-            <Tabs.List aria-label='Theme'>
-              <Tabs.Tab className='gap-1.5' id='light'>
-                <Icon icon={Sun03Icon} size={16} />
-                Light
-                <Tabs.Indicator />
-              </Tabs.Tab>
-              <Tabs.Tab className='gap-1.5' id='dark'>
-                <Tabs.Separator />
-                <Icon icon={Moon02Icon} size={16} />
-                Dark
-                <Tabs.Indicator />
-              </Tabs.Tab>
-              <Tabs.Tab className='gap-1.5' id='system'>
-                <Tabs.Separator />
-                <Icon icon={ComputerIcon} size={16} />
-                System
-                <Tabs.Indicator />
-              </Tabs.Tab>
-            </Tabs.List>
-          </Tabs.ListContainer>
-        </Tabs>
+          {THEME_OPTIONS.map((option) => (
+            <option key={option.id} value={option.id}>
+              {option.label}
+            </option>
+          ))}
+        </FieldSelect>
       </div>
     </div>
   )

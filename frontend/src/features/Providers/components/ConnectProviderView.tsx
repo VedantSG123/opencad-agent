@@ -1,27 +1,22 @@
-import { Button, Tabs } from '@heroui/react'
-import {
-  ArrowLeft02Icon,
-  Key01Icon,
-  LoginMethodIcon,
-} from '@hugeicons/core-free-icons'
+import { Button } from '@heroui/react'
+import { ArrowLeft02Icon } from '@hugeicons/core-free-icons'
 import { useState } from 'react'
 
+import { FieldSelect } from '@/components/custom/FieldSelect'
 import { Icon } from '@/components/icons/HugeIcon'
-import { cn } from '@/lib/utils'
 import type { Provider } from '@/types/provider'
 
 import { ApiKeyConnectForm } from './ApiKeyConnectForm'
 import { OAuthConnectFlow } from './OAuthConnectFlow'
+import { ProviderLogo } from './ProviderLogo'
 
 interface ConnectProviderViewProps {
   provider: Provider
-  className?: string
   onBack: () => void
 }
 
 export function ConnectProviderView({
   provider,
-  className,
   onBack,
 }: ConnectProviderViewProps) {
   const [method, setMethod] = useState<'api_key' | 'oauth'>(
@@ -29,43 +24,44 @@ export function ConnectProviderView({
   )
 
   return (
-    <div className={cn('flex flex-col gap-6', className)}>
-      <div className='flex items-center gap-2'>
-        <Button variant='ghost' size='sm' isIconOnly onPress={onBack}>
-          <Icon icon={ArrowLeft02Icon} size={16} />
+    <div className='flex flex-col gap-3'>
+      <div className='flex items-center justify-between gap-2'>
+        <h3 className='flex items-center gap-2 text-sm font-semibold'>
+          <ProviderLogo providerId={provider.id} size={14} />
+          Connect {provider.name}
+        </h3>
+        <Button
+          autoFocus
+          variant='ghost'
+          size='sm'
+          className='rounded-md'
+          onPress={onBack}
+        >
+          <Icon icon={ArrowLeft02Icon} size={14} aria-hidden />
+          Back to providers
         </Button>
-        <div className='flex flex-col gap-0.5'>
-          <h3 className='text-base font-semibold text-foreground'>
-            Connect {provider.name}
-          </h3>
-          <p className='text-sm text-muted-foreground'>
-            Choose how you&apos;d like to authenticate.
-          </p>
-        </div>
       </div>
 
       {provider.oauth ? (
-        <Tabs
-          selectedKey={method}
-          onSelectionChange={(key) => setMethod(key as 'api_key' | 'oauth')}
-          className='w-full'
-        >
-          <Tabs.ListContainer>
-            <Tabs.List aria-label='Authentication method'>
-              <Tabs.Tab className='gap-1.5' id='oauth'>
-                <Icon icon={LoginMethodIcon} size={16} />
-                Sign In
-                <Tabs.Indicator />
-              </Tabs.Tab>
-              <Tabs.Tab className='gap-1.5' id='api_key'>
-                <Tabs.Separator />
-                <Icon icon={Key01Icon} size={16} />
-                API Key
-                <Tabs.Indicator />
-              </Tabs.Tab>
-            </Tabs.List>
-          </Tabs.ListContainer>
-        </Tabs>
+        <div className='flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3'>
+          <label
+            htmlFor='provider-authentication-method'
+            className='text-sm font-medium'
+          >
+            Authentication method
+          </label>
+          <FieldSelect
+            id='provider-authentication-method'
+            value={method}
+            onChange={(event) => {
+              const next = event.target.value
+              if (next === 'oauth' || next === 'api_key') setMethod(next)
+            }}
+          >
+            <option value='oauth'>Browser sign-in</option>
+            <option value='api_key'>API key</option>
+          </FieldSelect>
+        </div>
       ) : null}
 
       {method === 'oauth' && provider.oauth ? (

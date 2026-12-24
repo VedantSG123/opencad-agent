@@ -201,9 +201,17 @@ export function ModelSelectButton({
             onOpenChange={setIsProvidersModalOpen}
           >
             <Modal.Container>
-              <Modal.Dialog className='dark:shadow-none'>
-                <Modal.CloseTrigger />
-                <Modal.Body className='p-1'>
+              <Modal.Dialog
+                aria-label='Provider setup'
+                className='max-h-[85vh] rounded-lg p-0'
+              >
+                <Modal.Header className='border-b border-border bg-default/40 px-4 py-3'>
+                  <Modal.Heading className='text-sm font-semibold'>
+                    Provider setup
+                  </Modal.Heading>
+                  <Modal.CloseTrigger className='top-2 right-2 rounded-sm' />
+                </Modal.Header>
+                <Modal.Body className='m-0 px-4 py-3 text-foreground'>
                   <ProvidersPanel />
                 </Modal.Body>
               </Modal.Dialog>
