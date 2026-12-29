@@ -69,11 +69,13 @@ function Build123dViewportInner() {
         </div>
       )}
 
-      <Build123dExportDialog
-        isOpen={isExportOpen}
-        onClose={() => setIsExportOpen(false)}
-        project={project}
-      />
+      {isExportOpen && (
+        <Build123dExportDialog
+          isOpen={isExportOpen}
+          onClose={() => setIsExportOpen(false)}
+          project={project}
+        />
+      )}
 
       <ViewportStatusBar>
         <ResetViewButton stageRef={stageRef} />

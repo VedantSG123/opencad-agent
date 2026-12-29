@@ -1,5 +1,5 @@
 import { Button } from '@heroui/react'
-import { Download04Icon } from '@hugeicons/core-free-icons'
+import { Download01Icon } from '@hugeicons/core-free-icons'
 
 import { Icon } from '@/components/icons/HugeIcon'
 
@@ -14,12 +14,12 @@ export function ExportButton({ onPress }: { onPress: () => void }) {
     <Button
       onPress={onPress}
       size='sm'
-      className='pointer-events-auto rounded-lg'
-      variant='primary'
+      className='pointer-events-auto rounded-lg bg-background/85 backdrop-blur-sm'
+      variant='outline'
       aria-label='Export CAD model'
     >
-      <Icon icon={Download04Icon} size={14} />
-      <span>Export</span>
+      <Icon icon={Download01Icon} size={14} />
+      <span>Export…</span>
     </Button>
   )
 }

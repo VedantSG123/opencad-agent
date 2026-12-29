@@ -11,6 +11,7 @@ import { registerBackendIpc } from './ipc/backend.js'
 import { registerBuild123dIpc } from './ipc/build123d.js'
 import { registerCredentialsIpc } from './ipc/credentials.js'
 import { registerDialogIpc } from './ipc/dialog.js'
+import { registerExportIpc } from './ipc/export.js'
 import { registerFsIpc } from './ipc/fs.js'
 import { registerOpenSCADIpc } from './ipc/openscad.js'
 import { registerPreferencesIpc } from './ipc/preferences.js'
@@ -198,6 +199,7 @@ app.whenReady().then(async () => {
 
     registerBackendIpc(ipcMain, backendPort)
     registerDialogIpc(ipcMain)
+    registerExportIpc(ipcMain)
     registerFsIpc(ipcMain)
     registerWorkspaceIpc(ipcMain, backendPort)
     registerOpenSCADIpc(ipcMain)

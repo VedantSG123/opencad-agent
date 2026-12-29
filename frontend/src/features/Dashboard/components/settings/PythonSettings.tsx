@@ -1,9 +1,10 @@
 import { Button } from '@heroui/react'
-import { Folder01Icon, Refresh01Icon } from '@hugeicons/core-free-icons'
 
-import { Icon } from '@/components/icons/HugeIcon'
 import { PythonEnvPanel } from '@/components/python/PythonEnvPanel'
 import { usePythonEnv } from '@/hooks/usePythonEnv'
+
+const actionRowClass =
+  'flex flex-col gap-2 border-t border-border py-2 sm:grid sm:grid-cols-[6.5rem_minmax(0,1fr)] sm:items-baseline sm:gap-3'
 
 export function PythonSettings() {
   const env = usePythonEnv()
@@ -19,40 +20,52 @@ export function PythonSettings() {
   }
 
   return (
-    <div className='flex flex-col gap-6'>
-      <div className='flex flex-col gap-1'>
-        <h3 className='text-base font-semibold text-foreground'>build123d</h3>
-        <p className='text-sm text-muted-foreground'>
-          The Python environment build123d projects are built in.
-        </p>
-      </div>
-
-      <PythonEnvPanel env={env} />
+    <div className='flex flex-col gap-3'>
+      <h3 className='text-sm font-semibold'>build123d</h3>
+      <section
+        aria-label='Python environment'
+        className='flex flex-col gap-3 border-t border-border py-3'
+      >
+        <PythonEnvPanel env={env} />
+      </section>
 
       {isSettled ? (
-        <div className='flex flex-wrap gap-2 pt-4'>
-          <Button variant='outline' size='sm' onPress={() => void chooseOwn()}>
-            <Icon icon={Folder01Icon} size={14} />
-            Use my own interpreter
-          </Button>
+        <div className='text-sm'>
+          <div className={actionRowClass}>
+            <span className='text-muted'>Interpreter</span>
+            <div className='flex flex-wrap items-center gap-2'>
+              <Button
+                variant='outline'
+                size='sm'
+                className='rounded-md'
+                onPress={() => void chooseOwn()}
+              >
+                Choose interpreter…
+              </Button>
+              {status.state === 'ready' && status.source === 'custom' && (
+                <Button
+                  variant='ghost'
+                  size='sm'
+                  className='rounded-md'
+                  onPress={() => void env.chooseInterpreter(null)}
+                >
+                  Use managed
+                </Button>
+              )}
+            </div>
+          </div>
           {status.state !== 'not-installed' && (
-            <Button
-              variant='outline'
-              size='sm'
-              onPress={() => void env.repair()}
-            >
-              <Icon icon={Refresh01Icon} size={14} />
-              Rebuild the environment
-            </Button>
-          )}
-          {status.state === 'ready' && status.source === 'custom' && (
-            <Button
-              variant='outline'
-              size='sm'
-              onPress={() => void env.chooseInterpreter(null)}
-            >
-              Back to the managed one
-            </Button>
+            <div className={actionRowClass}>
+              <span className='text-muted'>Maintenance</span>
+              <Button
+                variant='outline'
+                size='sm'
+                className='w-fit rounded-md'
+                onPress={() => void env.repair()}
+              >
+                Rebuild managed environment
+              </Button>
+            </div>
           )}
         </div>
       ) : null}

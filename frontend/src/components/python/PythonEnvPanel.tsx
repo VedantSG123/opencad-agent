@@ -2,7 +2,6 @@ import { Button } from '@heroui/react'
 import {
   AlertCircleIcon,
   Cancel01Icon,
-  CheckmarkCircle01Icon,
   Download01Icon,
   PythonIcon,
   Refresh01Icon,
@@ -112,24 +111,27 @@ export function PythonEnvPanel({ env }: { env: PythonEnv }) {
 
   if (status.state === 'ready') {
     return (
-      <div className='flex flex-col gap-3'>
-        <div className='flex items-center gap-2'>
-          <Icon
-            icon={CheckmarkCircle01Icon}
-            size={16}
-            className='text-emerald-500'
-          />
-          <p className='text-sm font-medium'>
-            Ready — Python {status.pythonVersion}
-            {status.source === 'custom' ? ' (your interpreter)' : null}
-          </p>
-        </div>
-        <div className='pl-6 space-y-2'>
-          <Versions packages={status.packages} />
-          <p className='font-mono text-[11px] break-all text-muted-foreground select-text'>
+      <div className='flex flex-col gap-3 text-sm'>
+        <dl className='grid grid-cols-[6.5rem_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1.5'>
+          <dt className='text-muted'>Status</dt>
+          <dd>Ready</dd>
+          <dt className='text-muted'>Environment</dt>
+          <dd>{status.source === 'custom' ? 'Custom' : 'Managed'}</dd>
+          <dt className='text-muted'>Python version</dt>
+          <dd className='tabular-nums'>{status.pythonVersion}</dd>
+          <dt className='text-muted'>Executable</dt>
+          <dd className='font-mono text-xs wrap-anywhere select-text'>
             {status.interpreter}
-          </p>
-        </div>
+          </dd>
+        </dl>
+        <details>
+          <summary className='w-fit cursor-pointer rounded-sm text-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-foreground/60'>
+            Package versions
+          </summary>
+          <div className='pt-2 pl-4'>
+            <Versions packages={status.packages} />
+          </div>
+        </details>
       </div>
     )
   }
