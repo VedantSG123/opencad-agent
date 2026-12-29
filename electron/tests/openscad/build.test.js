@@ -48,6 +48,38 @@ async function fixture() {
 
 const nativeTest = test.skipIf(!existsSync(binary))
 nativeTest(
+  'preview and export intersect the union of all loop iterations',
+  async () => {
+    const { wrapper, projectDirectory } = await fixture()
+    const source = `
+      intersection() {
+        for (x = [0, 4]) translate([x, 0, 0]) cube(2);
+        translate([-1, -1, 1]) cube([8, 4, 2]);
+      }
+    `
+    const request = {
+      main: { path: '/main.scad', code: source },
+      overrides: { '/main.scad': { content: source } },
+      projectDirectory,
+    }
+
+    for (const action of ['compile', 'export']) {
+      const result = await wrapper.execute({
+        ...request,
+        action,
+        format: 'off',
+      })
+      expect(result.error).toBe(false)
+      const mesh = new TextDecoder().decode(result.blob)
+      expect(summarizeOff(mesh, 'clipped cubes').bounds).toEqual({
+        min: [0, 0, 1],
+        max: [6, 2, 2],
+      })
+    }
+  },
+)
+
+nativeTest(
   'agent builds compile the requested snapshot and disk-backed includes, with mesh-only facts',
   async () => {
     const { wrapper, projectDirectory } = await fixture()
