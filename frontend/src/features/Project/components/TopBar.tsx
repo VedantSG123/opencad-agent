@@ -33,7 +33,7 @@ export function TopBar({ project }: TopBarProps) {
     <header
       className={`flex items-center h-9 px-2 gap-3 shrink-0 select-none ${
         isElectron ? 'electron-drag' : ''
-      } ${isMac ? 'pl-20' : ''} ${isWinOrLinux ? 'pr-36' : ''}`}
+      } ${isMac ? 'pl-20' : ''} ${isWinOrLinux ? 'electron-titlebar-overlay' : ''}`}
     >
       <TitlebarIconButton
         onPress={() => navigate(-1)}

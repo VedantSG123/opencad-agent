@@ -29,7 +29,7 @@
   "devDependencies": {
     "@types/node": "^20.14.2",
     "concurrently": "^8.2.2",
-    "electron": "^43.1.1",
+    "electron": "^45.8.2",
     "electron-builder": "^26.15.3",
     "jiti": "^2.7.0",
     "typescript": "~7.0.2"

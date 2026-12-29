@@ -19,7 +19,7 @@ export function Dashboard() {
   )
   const [settingsOpen, setSettingsOpen] = useState(false)
 
-  const { isElectron, isMac } = usePlatform()
+  const { isElectron, isMac, isWinOrLinux } = usePlatform()
 
   return (
     <div className='flex flex-col h-screen w-full overflow-hidden'>
@@ -27,6 +27,9 @@ export function Dashboard() {
         className={cn(
           'h-9 shrink-0 flex items-center px-4 select-none',
           isElectron ? 'electron-drag' : '',
+          isWinOrLinux
+            ? 'electron-titlebar-overlay [--titlebar-padding:1rem]'
+            : '',
         )}
       >
         <div
