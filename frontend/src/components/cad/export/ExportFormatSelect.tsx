@@ -1,5 +1,7 @@
 import { useId } from 'react'
 
+import { FieldSelect } from '@/components/custom/FieldSelect'
+
 export type ExportFormat = {
   id: string
   label: string
@@ -33,12 +35,12 @@ export function ExportFormatSelect({
       <label htmlFor={id} className='font-medium'>
         Format
       </label>
-      <select
+      <FieldSelect
         id={id}
         value={selected}
         disabled={disabled}
         aria-describedby={`${id}-help`}
-        className='h-8 min-w-0 rounded-md border border-border bg-background px-2 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-60'
+        className='has-disabled:opacity-60'
         onChange={(event) => onSelect(event.target.value)}
       >
         {[...groups].map(([group, items]) => (
@@ -50,7 +52,7 @@ export function ExportFormatSelect({
             ))}
           </optgroup>
         ))}
-      </select>
+      </FieldSelect>
       <p id={`${id}-help`} className='col-start-2 text-muted'>
         {active?.description}
       </p>

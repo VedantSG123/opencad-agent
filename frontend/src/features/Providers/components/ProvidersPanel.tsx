@@ -162,18 +162,18 @@ export function ProvidersPanel() {
 
               return (
                 <tr key={provider.id}>
-                  <th scope='row' className='py-1 pr-1 pl-2 font-medium'>
+                  <th scope='row' className='py-2 pr-1 pl-2 font-medium'>
                     <span className='flex min-w-0 items-center gap-2'>
                       <ProviderLogo providerId={provider.id} size={14} />
                       <span className='wrap-anywhere'>{provider.name}</span>
                     </span>
                   </th>
-                  <td className='px-1 py-1'>
+                  <td className='px-1 py-2'>
                     <span className={connected ? 'font-medium' : 'text-muted'}>
                       {connectionLabel(status)}
                     </span>
                   </td>
-                  <td className='py-1 pr-2'>
+                  <td className='py-2 pr-2'>
                     <Button
                       autoFocus={returnFocusId === provider.id}
                       variant={connected ? 'danger-soft' : 'outline'}
