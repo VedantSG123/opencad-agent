@@ -24,8 +24,7 @@ needed inside the project. Do not run the model through the shell; use `build`.
   solid count, watertightness, self-intersections, and printability are not
   checked. A successful compile is not proof of those properties.
 - The app exports one composite mesh, or a 2D drawing, rather than named CAD
-  parts. Top-level objects may remain separate or overlap under lazy-union;
-  do not infer that they form one fused solid.
+  parts. A composite mesh can contain disconnected solids.
 - `$fn`, `$fa` and `$fs` control tessellation. Keep `$fn` modest while
   iterating; a high value on every primitive makes previews slow.
 - Booleans (`union`, `difference`, `intersection`) need a small overlap on
